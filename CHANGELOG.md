@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-10
 
 - The plugin moved to `plugins/cloud-cost-planner/` (manifest, icon, skill, its own README) so `tests/` and `tools/` stay out of what plugin directories receive. The repo-root `marketplace.json` points there; install commands are unchanged.
 - skills.sh install (`npx skills add vongolegames/cloud-cost-planner-skill`) in the README, with `skills.sh.json` pointing the CLI at the skill.

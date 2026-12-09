@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "cloud-cost-planner",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Compare cloud providers (AWS, Azure, GCP, Cloudflare, Supabase, GitHub, Tencent, GMO, Naver Cloud, Oracle, ...) and AI agent clouds (model APIs, agent runtimes, sandboxes, cloud browsers) from official price lists, propose lowest-cost / best-performance / budget-fit setups, and output phase and MAU scaling costs as an Excel workbook and diagrams.",
   "author": {
     "name": "vongolegames"
