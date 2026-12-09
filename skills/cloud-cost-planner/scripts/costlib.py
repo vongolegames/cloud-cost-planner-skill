@@ -1,33 +1,38 @@
 #!/usr/bin/env python3
-"""plan.json을 읽어 구성안·페이즈·규모별 월 비용을 계산한다.
+"""Read plan.json and compute monthly cost by option, phase and scale.
 
-다른 스크립트(build_workbook.py, build_diagrams.py)가 import해서 쓰고,
-단독 실행하면 숫자 점검용 마크다운 요약을 출력한다.
+The other scripts (build_workbook.py, build_diagrams.py) import this; run it on its own to print a
+markdown summary for checking the numbers.
 
-    python3 costlib.py plan.json
+    python3 costlib.py plan.json            # summary
+    python3 costlib.py plan.json --check    # are prices and the exchange rate verified and current? (exit 1 if not)
 
-표준 라이브러리만 쓴다. 스키마는 references/plan-schema.md 참고.
+Standard library only. Schema: references/plan-schema.md. Output language: project.locale (en/ko).
 """
 from __future__ import annotations
 
 import json
 import math
 import sys
+from datetime import date
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from i18n import T  # noqa: E402
 
 DEFAULT_PROFILE = {
     "dau_mau_ratio": 0.2,       # DAU/MAU
-    "req_per_dau": 100,         # 활성 사용자 1명이 하루에 보내는 API/페이지 요청 수
-    "avg_response_kb": 50,      # 요청당 평균 응답 크기(정적 자산 제외면 작게)
-    "static_kb_per_dau": 0,     # CDN으로 나가는 정적 자산(이미지·번들) 하루 1인당 KB
-    "peak_factor": 3,           # 피크 RPS / 평균 RPS
-    "storage_mb_per_mau": 5,    # 사용자 1명당 오브젝트 스토리지
-    "db_mb_per_mau": 1,         # 사용자 1명당 DB 데이터
-    "rps_per_instance": 200,    # 앱 인스턴스 1대가 버티는 RPS
-    "fn_ms_per_req": 50,        # 서버리스 함수 평균 실행 시간
-    "fn_mem_gb": 0.128,         # 서버리스 함수 메모리
-    "team_seats": 3,            # 좌석 과금(GitHub 등) 인원
-    "concurrent_ratio": 0.0,    # 피크 동시 세션(메모리를 오래 잡는 편집·게임 방 등) / DAU
+    "req_per_dau": 100,         # API/page requests per active user per day
+    "avg_response_kb": 50,      # average response size (small if static assets are excluded)
+    "static_kb_per_dau": 0,     # static assets (images, bundles) served via CDN, KB per DAU per day
+    "peak_factor": 3,           # peak RPS / average RPS
+    "storage_mb_per_mau": 5,    # object storage per user
+    "db_mb_per_mau": 1,         # DB data per user
+    "rps_per_instance": 200,    # RPS one app instance can sustain
+    "fn_ms_per_req": 50,        # average serverless function duration
+    "fn_mem_gb": 0.128,         # serverless function memory
+    "team_seats": 3,            # people on seat-billed services (GitHub etc.)
+    "concurrent_ratio": 0.0,    # peak concurrent memory-holding sessions (editors, game rooms) / DAU
     "days_per_month": 30,
 }
 
@@ -35,6 +40,12 @@ DRIVERS = [
     "fixed", "mau", "dau", "requests_m", "egress_gb", "cdn_gb", "storage_gb",
     "db_gb", "fn_gb_s", "seats", "instances", "concurrent",
 ]
+
+# How old a check may be before it must be redone; plan["freshness"] overrides these.
+DEFAULT_FRESHNESS = {"price_max_age_days": 30, "rate_max_age_days": 7}
+
+# Default display currency per locale; project.currency overrides it.
+DEFAULT_CURRENCY = {"en": ("USD", 1.0), "ko": ("KRW", 1400.0)}
 
 
 def load_plan(path: str | Path) -> dict:
@@ -51,6 +62,7 @@ def load_plan(path: str | Path) -> dict:
 
 
 def validate(plan: dict) -> None:
+    t = T(plan)
     errors = []
     for cfg in plan.get("configs", []):
         for it in cfg.get("items", []):
@@ -58,19 +70,46 @@ def validate(plan: dict) -> None:
                    + [st["catalog_id"] for st in it.get("size_by", {}).get("steps", [])])
             for cid in ids:
                 if cid not in plan["_catalog"]:
-                    errors.append(f"config '{cfg['id']}': catalog_id '{cid}' 없음")
+                    errors.append(t("err_missing_catalog", cfg=cfg["id"], cid=cid))
             drv = it.get("driver") or plan["_catalog"].get(it.get("catalog_id"), {}).get("pricing", {}).get("driver")
             if drv not in DRIVERS:
-                errors.append(f"config '{cfg['id']}' item '{it.get('catalog_id')}': driver '{drv}'는 {DRIVERS} 중 하나여야 함")
+                errors.append(t("err_bad_driver", cfg=cfg["id"], item=it.get("catalog_id"), drv=drv, drivers=DRIVERS))
     for ph in plan.get("phases", []):
         if ph.get("config") not in plan["_configs"]:
-            errors.append(f"phase '{ph.get('id')}': config '{ph.get('config')}' 없음")
+            errors.append(t("err_missing_config", ph=ph.get("id"), cfg=ph.get("config")))
     if errors:
-        raise ValueError("plan.json 오류:\n  " + "\n  ".join(errors))
+        raise ValueError(t("err_plan") + "\n  " + "\n  ".join(errors))
+
+
+def display_currency(plan: dict) -> tuple[str, float]:
+    """(currency code, USD→that rate) for the local-currency columns."""
+    code, rate = DEFAULT_CURRENCY.get(T(plan).locale, DEFAULT_CURRENCY["en"])
+    cur = plan.get("project", {}).get("currency", {})
+    code = cur.get("display", code)
+    if "usd_to_display" in cur:
+        rate = cur["usd_to_display"]
+    elif code == "USD":
+        rate = 1.0
+    return code, rate
+
+
+CURRENCY_SYMBOL = {"USD": "$", "KRW": "₩", "JPY": "¥", "EUR": "€", "GBP": "£", "CNY": "¥"}
+
+
+def fmt_local(amount: float, code: str, locale: str = "en") -> str:
+    """Amount in the display currency as text, e.g. "₩140,000", "14,000원", "1,234 TWD"."""
+    if code == "KRW" and locale == "ko":
+        return f"{amount:,.0f}원"
+    sym = CURRENCY_SYMBOL.get(code)
+    return f"{sym}{amount:,.0f}" if sym else f"{amount:,.0f} {code}"
+
+
+def base_mau(plan: dict) -> float:
+    return plan.get("project", {}).get("target_mau") or (plan.get("phases") or [{"mau": 10000}])[0]["mau"]
 
 
 def derive(mau: float, profile: dict) -> dict:
-    """MAU 하나에서 과금 기준이 되는 사용량을 뽑는다."""
+    """Turn one MAU figure into every billable usage quantity."""
     p = profile
     dpm = p["days_per_month"]
     dau = mau * p["dau_mau_ratio"]
@@ -91,7 +130,7 @@ def derive(mau: float, profile: dict) -> dict:
 
 
 def _tiered(units: float, tiers: list[dict]) -> float:
-    """tiers: [{"up_to": 10240, "price": 0.12}, {"up_to": null, "price": 0.09}] (누적 상한)"""
+    """tiers: [{"up_to": 10240, "price": 0.12}, {"up_to": null, "price": 0.09}] (cumulative caps)"""
     cost, prev = 0.0, 0.0
     for t in tiers:
         cap = t.get("up_to")
@@ -105,7 +144,7 @@ def _tiered(units: float, tiers: list[dict]) -> float:
 
 
 def _pick_sku(item: dict, mau: float, usage: dict) -> tuple[str, bool]:
-    """(catalog_id, 용량 초과 여부). size_by가 있으면 사용량 기준으로, 없으면 upgrades(MAU 기준)로 고른다."""
+    """(catalog_id, over capacity?). size_by picks by a usage basis; otherwise upgrades pick by MAU."""
     sb = item.get("size_by")
     if sb:
         need = usage[sb.get("basis", "concurrent")]
@@ -130,14 +169,14 @@ def item_cost(plan: dict, item: dict, mau: float, usage: dict | None = None) -> 
     mult = item.get("qty_multiplier", 1)
 
     if driver == "fixed":
-        # 고정 과금: 기본료+단가를 한 묶음으로 보고 수량만큼 곱한다 (예: NAT 2개, RDS 멀티 AZ ×2)
+        # Fixed: base + unit price is one bundle, multiplied by quantity (e.g. 2 NAT gateways, multi-AZ ×2)
         units = item.get("qty", 1) * mult
         each = (pr.get("base_monthly_usd", 0) or 0) + (pr.get("unit_price_usd", 0) or 0)
         monthly = max(each, pr.get("min_monthly_usd", 0) or 0) * units
         return {
             "catalog_id": cid, "provider": cat["provider"], "service": cat["service"],
             "capability": cat["capability"], "driver": driver, "units": units,
-            "unit": pr.get("unit", "개"), "billable_units": units, "monthly_usd": monthly,
+            "unit": pr.get("unit", "ea"), "billable_units": units, "monthly_usd": monthly,
             "verified": is_verified(cat), "role": item.get("role", ""), "over_capacity": over,
         }
     elif driver == "instances":
@@ -205,17 +244,18 @@ def scale_table(plan: dict) -> dict:
     return {"tiers": tiers, "configs": out}
 
 
-def breach_label(v: float | None) -> str | float:
-    """budget_breach_mau 결과를 표에 쓸 값으로."""
+def breach_label(v: float | None, plan: dict | None = None) -> str | float:
+    """budget_breach_mau result as a table value."""
+    t = T(plan)
     if v is None:
-        return "초과 안 함"
+        return t("none_over")
     if v == 0:
-        return "최소 규모부터 초과"
+        return t("over_from_start")
     return round(v)
 
 
 def budget_breach_mau(plan: dict, config_id: str, budget: float, hi: float = 1e8) -> float | None:
-    """월 비용이 예산을 처음 넘는 MAU (이분 탐색). 끝까지 안 넘으면 None."""
+    """First MAU where monthly cost exceeds the budget (bisection). None if it never does."""
     if config_cost(plan, config_id, 1)["total_usd"] > budget:
         return 0
     if config_cost(plan, config_id, hi)["total_usd"] <= budget:
@@ -233,9 +273,9 @@ def budget_breach_mau(plan: dict, config_id: str, budget: float, hi: float = 1e8
 
 
 def capacity_limit_mau(plan: dict, config_id: str, hi: float = 1e8) -> float | None:
-    """size_by의 가장 큰 단계로도 모자라기 시작하는 MAU (이분 탐색). 끝까지 괜찮으면 None.
+    """First MAU where even the largest size_by step is not enough (bisection). None if never.
 
-    예산 초과 MAU만 보면 '싸지만 감당 못 하는' 구성이 좋아 보이므로 둘을 같이 본다."""
+    Looking only at the over-budget MAU makes a cheap setup that cannot cope look good, so read both."""
     over = lambda m: any(l.get("over_capacity") for l in config_cost(plan, config_id, m)["lines"])  # noqa: E731
     if over(1):
         return 0
@@ -253,11 +293,12 @@ def capacity_limit_mau(plan: dict, config_id: str, hi: float = 1e8) -> float | N
     return hi
 
 
-def limit_label(v: float | None) -> str | float:
+def limit_label(v: float | None, plan: dict | None = None) -> str | float:
+    t = T(plan)
     if v is None:
-        return "한계 없음"
+        return t("no_limit")
     if v == 0:
-        return "최소 규모부터 초과"
+        return t("over_from_start")
     return round(v)
 
 
@@ -282,17 +323,18 @@ def phase_table(plan: dict) -> list[dict]:
     return rows
 
 
-def price_problems(c: dict) -> list[str]:
-    """공식 단가표 확인 요건을 못 채운 이유 목록. 빈 목록이면 확인된 단가."""
+def price_problems(c: dict, plan: dict | None = None) -> list[str]:
+    """Why a catalog entry fails the official-price check. Empty list = verified."""
+    t = T(plan)
     miss = []
     if c.get("verified") is not True:
-        miss.append("verified가 true가 아님")
+        miss.append(t("pp_verified"))
     if not str(c.get("source", "")).startswith(("http://", "https://")):
-        miss.append("공식 가격 페이지 URL(source) 없음")
+        miss.append(t("pp_source"))
     if not c.get("as_of"):
-        miss.append("확인 날짜(as_of) 없음")
+        miss.append(t("pp_as_of"))
     if not str(c.get("price_quote", "")).strip():
-        miss.append("가격표 원문 인용(price_quote) 없음")
+        miss.append(t("pp_quote"))
     return miss
 
 
@@ -304,16 +346,76 @@ def unverified(plan: dict) -> list[str]:
     return [c["id"] for c in plan.get("catalog", []) if not is_verified(c)]
 
 
-def require_verified(plan: dict, draft: bool = False) -> None:
-    """최종 산출물 전에 부른다. 확인 안 된 단가가 있으면 멈춘다 (--draft면 초안 표시만 하고 진행)."""
-    problems = [f"{c['id']}: {', '.join(price_problems(c))}" for c in plan.get("catalog", []) if price_problems(c)]
+def freshness(plan: dict) -> dict:
+    f = dict(DEFAULT_FRESHNESS)
+    f.update(plan.get("freshness", {}))
+    return f
+
+
+def _age_days(as_of, today: date) -> int | None:
+    """Days since an ISO date (YYYY-MM-DD...). None if it is not a date."""
+    try:
+        return (today - date.fromisoformat(str(as_of)[:10])).days
+    except ValueError:
+        return None
+
+
+def stale_prices(plan: dict, today: date | None = None) -> list[tuple[str, str, int | None]]:
+    """(id, as_of, age in days) for catalog entries checked longer ago than price_max_age_days."""
+    today = today or date.today()
+    limit = freshness(plan)["price_max_age_days"]
+    out = []
+    for c in plan.get("catalog", []):
+        if not c.get("as_of"):
+            continue  # price_problems reports it
+        age = _age_days(c["as_of"], today)
+        if age is None or age > limit:
+            out.append((c["id"], c["as_of"], age))
+    return out
+
+
+def rate_problems(plan: dict, today: date | None = None) -> list[str]:
+    """Why the USD→display rate cannot be used as is. Empty when the display currency is USD or the rate is current.
+
+    A rate the user chose on purpose (e.g. a company budget rate) sets currency.fixed and never goes stale."""
+    t = T(plan)
+    code, _ = display_currency(plan)
+    if code == "USD":
+        return []
+    cur = plan.get("project", {}).get("currency", {})
+    if "usd_to_display" not in cur:
+        return [t("rp_missing", code=code)]
+    miss = []
+    if not str(cur.get("source", "")).strip():
+        miss.append(t("rp_source"))
+    if not cur.get("as_of"):
+        miss.append(t("rp_as_of"))
+    elif not cur.get("fixed"):
+        limit = freshness(plan)["rate_max_age_days"]
+        age = _age_days(cur["as_of"], today or date.today())
+        if age is None or age > limit:
+            miss.append(t("rp_stale", as_of=cur["as_of"], age="?" if age is None else age, limit=limit))
+    return miss
+
+
+def gate_problems(plan: dict, today: date | None = None) -> list[str]:
+    """Everything that must be fixed before final outputs: unverified prices, stale prices, the exchange rate."""
+    t = T(plan)
+    limit = freshness(plan)["price_max_age_days"]
+    problems = [f"{c['id']}: {', '.join(price_problems(c, plan))}" for c in plan.get("catalog", []) if price_problems(c)]
+    problems += [t("stale_line", id=i, as_of=a, age="?" if g is None else g, limit=limit) for i, a, g in stale_prices(plan, today)]
+    problems += [t("rate_line", msg=m) for m in rate_problems(plan, today)]
+    return problems
+
+
+def require_verified(plan: dict, draft: bool = False, today: date | None = None) -> None:
+    """Call before building outputs. Stops on unverified or stale prices and on a missing or stale exchange rate
+    (with --draft: marks outputs and goes on)."""
+    t = T(plan)
+    problems = gate_problems(plan, today)
     plan["_draft"] = bool(problems)
     if problems and not draft:
-        raise SystemExit(
-            "공식 단가표로 확인하지 않은 항목이 있어 산출물을 만들지 않습니다.\n  "
-            + "\n  ".join(problems)
-            + "\n각 항목을 공급자 공식 가격 페이지/API에서 확인해 verified, source, as_of, price_quote를 채우세요."
-            + "\n(내부 검토용 초안이 꼭 필요하면 --draft. 산출물 전체에 '초안·단가 미확인'이 표시됩니다.)")
+        raise SystemExit(t("gate_stop") + "\n  " + "\n  ".join(problems) + "\n" + t("gate_fix") + "\n" + t("gate_draft"))
 
 
 # ---------- CLI ----------
@@ -325,20 +427,20 @@ def _fmt(x: float | None, d: int = 0) -> str:
 
 
 def summary_markdown(plan: dict) -> str:
+    t = T(plan)
     proj = plan.get("project", {})
     budget = proj.get("budget_monthly_usd")
-    base_mau = proj.get("target_mau") or (plan.get("phases") or [{"mau": 10000}])[0]["mau"]
-    out = [f"# {proj.get('name', 'plan')} — 월 비용 요약 (기준 MAU {_fmt(base_mau)})", ""]
-    out.append("| 구성안 | 형태 | 월 비용(USD) | 예산 대비 | 예산 초과 MAU | 용량 한계 MAU |")
-    out.append("|---|---|---:|---:|---:|---:|")
+    bm = base_mau(plan)
+    out = [t("md_title", name=proj.get("name", "plan"), mau=_fmt(bm)), "", t("md_cols"), "|---|---|---:|---:|---:|---:|"]
     for cfg in plan["configs"]:
-        t = config_cost(plan, cfg["id"], base_mau)["total_usd"]
-        ratio = f"{t / budget * 100:.0f}%" if budget else "-"
+        tot = config_cost(plan, cfg["id"], bm)["total_usd"]
+        ratio = f"{tot / budget * 100:.0f}%" if budget else "-"
         breach = budget_breach_mau(plan, cfg["id"], budget) if budget else None
         cap = capacity_limit_mau(plan, cfg["id"])
-        out.append(f"| {cfg.get('label', cfg['id'])} | {cfg.get('topology', '')} | {_fmt(t, 2)} | {ratio} | {_fmt(breach) if breach else breach_label(breach)} | {_fmt(cap) if cap else limit_label(cap)} |")
+        out.append(f"| {cfg.get('label', cfg['id'])} | {cfg.get('topology', '')} | {_fmt(tot, 2)} | {ratio} | "
+                   f"{_fmt(breach) if breach else breach_label(breach, plan)} | {_fmt(cap) if cap else limit_label(cap, plan)} |")
     st = scale_table(plan)
-    out += ["", "## 규모별 월 비용 (USD, 괄호는 첫 구간 대비 배수)", ""]
+    out += ["", t("md_scale"), ""]
     out.append("| MAU | " + " | ".join(c.get("label", c["id"]) for c in plan["configs"]) + " |")
     out.append("|---:|" + "---:|" * len(plan["configs"]))
     for i, m in enumerate(st["tiers"]):
@@ -349,8 +451,7 @@ def summary_markdown(plan: dict) -> str:
         out.append(f"| {_fmt(m)} | " + " | ".join(cells) + " |")
     ph = phase_table(plan)
     if ph:
-        out += ["", "## 페이즈별", "", "| 페이즈 | 구성안 | MAU | 월 비용 | 기간(월) | 일회성 | 페이즈 합계 | 온프레미스 월 | 회수 기간(월) |",
-                "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+        out += ["", t("md_phase"), "", t("md_phase_cols"), "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
         for r in ph:
             out.append(f"| {r['label']} | {r['config']} | {_fmt(r['mau'])} | {_fmt(r['monthly_usd'], 0)} | {r['months']} | "
                        f"{_fmt(r['one_time_usd'], 0)} | {_fmt(r['phase_total_usd'], 0)} | {_fmt(r['onprem_monthly_usd'], 0)} | {_fmt(r['payback_months'], 1)} |")
@@ -359,17 +460,31 @@ def summary_markdown(plan: dict) -> str:
         cap = capacity_limit_mau(plan, c["id"])
         if cap is not None:
             svc = {l["service"] for l in config_cost(plan, c["id"], max(cap, 1) * 1.01)["lines"] if l.get("over_capacity")}
-            over.append(f"- {c.get('label', c['id'])}: MAU {_fmt(cap)}부터 {', '.join(sorted(svc))} 용량 초과")
+            over.append(t("md_cap_line", cfg=c.get("label", c["id"]), mau=_fmt(cap), svc=", ".join(sorted(svc))))
     if over:
-        out += ["", "⚠️ 용량 한계 (그 이상은 더 큰 단계나 구조 변경 필요):"] + over
+        out += ["", t("md_cap_head")] + over
     uv = unverified(plan)
     if uv:
-        out += ["", f"⚠️ 검증 안 된 단가 {len(uv)}건: {', '.join(uv)}"]
+        out += ["", t("md_unverified", n=len(uv), ids=", ".join(uv))]
     return "\n".join(out)
 
 
+def check_report(plan: dict, today: date | None = None) -> tuple[bool, str]:
+    t = T(plan)
+    problems = gate_problems(plan, today)
+    if not problems:
+        return True, t("chk_ok")
+    return False, t("chk_head") + "\n  " + "\n  ".join(problems) + "\n" + t("gate_fix")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    args = [a for a in sys.argv[1:] if a != "--check"]
+    if len(args) != 1:
         print(__doc__)
         sys.exit(1)
-    print(summary_markdown(load_plan(sys.argv[1])))
+    plan = load_plan(args[0])
+    if "--check" in sys.argv:
+        ok, text = check_report(plan)
+        print(text)
+        sys.exit(0 if ok else 1)
+    print(summary_markdown(plan))

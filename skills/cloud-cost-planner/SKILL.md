@@ -1,107 +1,129 @@
 ---
 name: cloud-cost-planner
-description: 서비스 지역·요구 사항·스택·예산을 받아 여러 클라우드(AWS, Azure, GCP, GitHub, Cloudflare, Supabase, Vercel, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, Oracle, Hetzner 등)의 기능-가격 쌍을 조사하고, 단일/멀티 클라우드를 정한 뒤 최저 비용·최고 성능·예산 적정 세 구성안을 비용 구조와 함께 제안한다. MVP·온프레미스→클라우드 이관·고도화 페이즈별 비용 변화와 DAU/MAU에 따른 비용 증폭비를 계산해 엑셀과 구성도로 낸다. "클라우드 비용 비교", "인프라 견적", "AWS vs Cloudflare", "서버비 얼마나 나와", "어느 클라우드 쓸까", "멀티 클라우드 구성", "이관 비용", "MAU 늘면 비용", "호스팅 비용 산정", "인프라 예산 짜줘" 같은 요청이면, 공급자 이름을 말하지 않아도 이 스킬을 쓴다.
+description: Takes a project's service region, requirements, stack and budget, researches capability–price pairs across clouds (AWS, Azure, GCP, GitHub, Cloudflare, Supabase, Vercel, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, Oracle, Hetzner and more) from official price lists, decides single vs multi-cloud, and proposes lowest-cost, best-performance and budget-fit setups with their cost structure. Computes how cost changes across phases (MVP, on-prem → cloud migration, scale-up) and how it grows with DAU/MAU, and outputs an Excel workbook and architecture diagrams. Use it for requests like "compare cloud costs", "infrastructure estimate", "AWS vs Cloudflare", "how much will hosting cost", "which cloud should we use", "multi-cloud setup", "migration cost", "what happens to cost as MAU grows", "plan our infra budget", or "클라우드 비용 비교", "서버비 얼마나 나와", "인프라 견적", "クラウド費用 比較" — even when no provider is named.
 ---
 
 # Cloud Cost Planner
 
-프로젝트 조건을 받아 **기능 → 서비스 → 단가 → 사용량 → 월 비용**을 하나의 계산 모델(`plan.json`)로 묶고, 그 모델에서 엑셀과 구성도를 뽑는다. 숫자를 표에 직접 쓰지 않고 모델에서 계산하는 이유는, 단가 하나·가정 하나를 고쳤을 때 구성안·페이즈·규모별 표가 모두 같이 바뀌어야 하기 때문이다.
+Turn a project's conditions into one cost model (`plan.json`): **capability → service → unit price → usage → monthly cost**. Workbook and diagrams are generated from that model, never typed in by hand, because changing one price or one assumption must update every option, phase and scale table at once.
 
-## 1. 입력 받기
+Reply to the user in their language. Set `project.locale` in `plan.json` to match (`"en"` or `"ko"`; other languages fall back to `"en"` unless a block is added to `scripts/i18n.py`) so the workbook, dashboard and diagram labels come out in that language too. Write the free text in `plan.json` (labels, rationale, notes) in the same language.
 
-| 입력 | 예 | 없으면 |
-|---|---|---|
-| 서비스 지역 | 한국, 일본, 중국 본토, 글로벌 | 반드시 묻는다 (리전·규제·후보가 여기서 갈린다) |
-| 요구 사항 | 실시간 채팅, 이미지 업로드, 결제, 99.9% 가용성, 데이터 국내 보관 | 묻는다. 필수(must)와 희망(nice)을 나눠 받는다 |
-| 스택 | Next.js + NestJS + PostgreSQL, Godot 서버, Python 배치 | 묻는다. 컨테이너 가능 여부, 상태 저장 여부를 확인 |
-| 예산 | 월 50만 원, 초기 1천만 원 + 월 100만 원 | 묻는다. 통화를 확인 |
-| 페이즈 | MVP / 이관 / 고도화 중 해당하는 것 | 기본: MVP와 고도화. 온프레미스가 있으면 이관 추가 |
-| 예상 규모 | DAU 2천, MAU 1만 → 1년 뒤 MAU 10만 | 페이즈별로 묻고, 모르면 업종 기본값을 제안하고 가정으로 표시 |
-| 온프레미스 현황 (이관 시) | 서버 대수, 월 운영비, 데이터 크기 | 이관 페이즈가 있으면 묻는다 |
-| 표현 방식 | 사용자가 가진 스킬 이름 (예: `xlsx`, `dataviz`, `pptx`, `docs`) | 기본 스크립트로 엑셀 + 대시보드 |
+## 0. Every run: refresh stale prices and the exchange rate first
 
-한 번에 모두 묻고, 대답이 빠진 항목은 합리적 기본값을 쓰되 산출물의 "가정·출처"에 기본값이라고 적는다.
-
-## 2. 요구 사항 → 기능 목록
-
-요구 사항을 과금 단위가 있는 기능으로 쪼갠다. 기능 키와 흔한 과금 함정은 `references/capability-taxonomy.md`를 본다. 예: "이미지 업로드" → `storage`(GB-월) + `cdn`(전송 GB) + 필요하면 `serverless`(리사이즈). 놓치기 쉬운 것: NAT/로드밸런서(`network`, `lb`), 백업, 로그·모니터링, CI 분, 지원 플랜, 도메인/인증서.
-
-## 3. 후보 공급자 고르기
-
-`references/providers.md`에서 지역·규제로 먼저 거른다 (예: 중국 본토 서비스 → ICP 비안이 필요하므로 Tencent/Alibaba 본토 리전이 사실상 필수, 한국 공공 → CSAP 인증 공급자). 그다음 기능별로 2~4개 후보를 남긴다. 사용자가 언급한 공급자는 항상 포함한다.
-
-## 4. 기능-가격 쌍 조사 — 공식 단가표 확인은 필수
-
-이 스킬의 산출물은 예산 결정에 쓰인다. 기억, 블로그, 비교 사이트, 오래된 검색 요약에서 온 단가는 틀릴 확률이 높고, 틀린 단가 하나가 구성안 순위를 뒤집는다. 그래서 **모든 단가는 공급자 자신의 공식 가격 페이지나 공식 가격 API에서 직접 확인한다.** 예외는 없다.
-
-- 출처: `references/providers.md`의 공식 페이지·API. 공개 API가 있으면 우선 쓴다 (Azure Retail Prices API, AWS Price List bulk JSON). 서드파티 정리 글, 블로그, 커뮤니티 답변, 공급자 외 계산기는 출처로 인정하지 않는다 — 후보를 찾는 실마리로만 쓰고, 숫자는 공식 페이지에서 다시 확인한다.
-- 항목마다 네 가지를 채운다. 하나라도 빠지면 스크립트가 최종 산출물을 만들지 않는다.
-  - `verified: true`
-  - `source`: 그 숫자가 실제로 적힌 공식 페이지/API URL
-  - `as_of`: 확인한 날짜
-  - `price_quote`: 페이지에 적힌 그대로의 가격 문구 (예: `"t4g.small $0.0208 per Hour"`, `"R2 Standard storage $0.015 / GB-month"`). 월 환산·환율 계산은 `notes`에 따로 적는다.
-- 페이지를 열 수 없거나(로그인·지역 차단·동적 렌더링) 숫자를 찾지 못하면 추정값으로 메우지 않는다. 어떤 항목이 왜 막혔는지 사용자에게 알리고, 대안 SKU나 공식 API·다른 공식 문서로 다시 시도한다. 그래도 안 되면 사용자에게 값을 받아 그 사실을 `notes`에 적는다.
-- 내부 검토용 초안이 꼭 필요할 때만 `--draft`로 만들 수 있다. 이때 엑셀·대시보드 제목에 "초안·단가 미확인"이 붙고, 답변에서도 초안이라고 분명히 말한다.
-- 서브에이전트를 쓸 수 있으면 공급자별로 나눠 병렬 조사한다. 서브에이전트에게도 위 네 필드와 "공식 페이지만" 규칙을 그대로 전달하고, 돌려받은 `price_quote`가 `source`에 실제로 있는지 몇 개는 직접 열어 대조한다.
-
-리전 가격을 쓴다 (서울 `ap-northeast-2`가 버지니아보다 비싼 식). 무료 제공량, 구간 단가, 최소 과금도 공식 페이지에서 함께 확인한다 — 소규모에서는 이것이 비용 대부분을 결정한다.
-
-## 5. 사용량 모델
-
-MAU 하나에서 요청 수·전송량·스토리지·피크 RPS를 계산한다. 공식과 업종별 기본값은 `references/usage-model.md`에 있다. `traffic_profile`에 값을 넣고, 각 값의 근거를 `traffic_profile_notes`에 한 줄씩 적는다. 사용자가 실측치(현재 트래픽, 평균 응답 크기)를 주면 기본값보다 우선한다.
-
-협업 편집·그림 엔진·게임 방처럼 **세션마다 큰 상태를 메모리에 드는 서비스는 RPS가 아니라 피크 동시 세션 수가 서버 크기를 정한다.** 이럴 때는 `concurrent_ratio`와 `size_by`로 모델링한다(`references/usage-model.md`의 "메모리·세션이 크기를 정하는 서비스"). 현행 서버가 있으면 SSH 등으로 실제 사양·메모리 사용량을 읽어(읽기만) 기준으로 삼는다.
-
-## 6. 세 구성안과 단일/멀티 결정
-
-현행 인프라가 있으면 `현행` 구성안을 하나 더 만들어 기준선으로 둔다. 현행의 숨은 필수 비용(예: 메일 발송에 필요한 유료 플랜)도 공식 문서로 찾아 넣는다.
-
-| 구성안 | 기준 |
-|---|---|
-| 최저 비용 | 필수 요구만 만족. 무료 제공량, 단일 AZ, 서버리스/BaaS, 운영 부담은 감수 |
-| 최고 성능 | 사용자 가까운 리전, 멀티 AZ, 엣지 캐시, 읽기 복제본, 관리형 서비스. 비용 상한 없음 (단, 낭비는 빼고) |
-| 예산 적정 | 목표 페이즈 MAU에서 예산 안에 들어오는 범위에서 성능·안정성을 최대화. 예산을 넘는 MAU 지점을 함께 제시 |
-
-단일 vs 멀티는 다음으로 판단하고, 결정과 근거를 `decision`에 적는다:
-- **멀티가 이기는 경우**: 한 공급자로 지역 요구를 못 채움(중국 본토 + 글로벌), 특정 기능의 가격 차가 큼(전송량이 많으면 egress 무료인 Cloudflare R2/CDN을 앞에 두는 식), BaaS(Supabase 등)가 개발 기간을 크게 줄임.
-- **멀티의 비용**: 클라우드 사이 전송 요금, 청구서·계정·IAM이 늘어나는 운영 부담, 장애 지점 증가. 멀티로 갈 때는 공급자 간 전송을 별도 항목(`network`)으로 넣고, 필요하면 운영 인력 시간도 `ops` 항목으로 넣는다.
-- 차이가 작으면 단일을 권한다. 단순함도 비용이다.
-
-예산 적정안이 예산을 못 맞추면 억지로 맞추지 말고, 무엇을 빼야 들어오는지(예: 멀티 AZ 포기 → 월 X 절감)를 적는다.
-
-## 7. 페이즈와 규모
-
-- **MVP**: 낮은 MAU, 최저 비용 또는 예산 적정안. 무료 제공량 덕에 비용이 비정상적으로 낮을 수 있으니 무료 제공량이 끝나는 지점을 언급한다.
-- **이관 (온프레미스 → 클라우드)**: `onprem_monthly_usd`(현재 운영비: 서버 감가상각, 상면/전기, 회선, 인력 비율)와 일회성 비용(데이터 전송, 병행 운영 기간의 이중 비용, 리팩터링/컨설팅 인력, 전용선)을 넣는다. 스크립트가 월 절감액과 회수 기간을 계산한다. 클라우드가 더 비싸면 그렇다고 쓴다 — 이관 이유가 비용이 아닐 수도 있다.
-- **고도화**: 높은 MAU, 최고 성능 또는 예산 적정안 + 추가 기능(검색, AI, 복제본). SKU 업그레이드는 `upgrades`로 MAU 구간마다 바꾼다.
-- **규모별 증폭비**: `scale_tiers`(기본 1천/1만/10만/100만 MAU)마다 월 비용, 첫 구간 대비 배수, MAU 1천 명당 비용을 계산한다. 사용자 배수보다 비용 배수가 작으면 규모의 경제(고정비 비중이 큼), 비슷하면 선형(전송량·요청 과금 중심)이다. 어떤 기능이 증폭을 주도하는지 짚어준다.
-- **용량 한계 MAU**: 예산 초과 MAU만 보면 '싸지만 감당 못 하는' 구성이 좋아 보인다. `size_by` 가장 큰 단계로도 모자라는 MAU를 함께 계산해 보여준다. 현행 구성이 있으면 이 값이 가장 중요한 결과인 경우가 많다.
-
-## 8. plan.json 작성 → 계산 → 산출물
-
-형식은 `references/plan-schema.md`, 전체 예시는 `assets/example-plan.json`. 작업 폴더에 `plan.json`을 만들고:
+Prices and exchange rates move. Whenever this skill runs on an existing `plan.json` (re-running, revising, or reusing prices from earlier work), check it before anything else:
 
 ```bash
-python3 <skill>/scripts/costlib.py plan.json                       # 숫자 점검용 마크다운 요약
-uv run --script <skill>/scripts/build_workbook.py plan.json cloud-cost.xlsx
-python3 <skill>/scripts/build_diagrams.py plan.json diagrams/       # 구성도 .mmd + dashboard.html
+python3 <skill>/scripts/costlib.py plan.json --check
 ```
 
-`uv`가 없으면 `pip install openpyxl` 후 `python3`로 실행한다. 두 스크립트는 공식 단가 확인이 안 된 항목이 있으면 목록을 보여주고 멈춘다 (4절). 먼저 `costlib.py` 요약을 보고 이상한 숫자(한 항목이 전체의 대부분, 0원인 필수 기능, 비현실적인 인스턴스 수)가 없는지 확인한 뒤 산출물을 만든다.
+It lists every price whose `as_of` is older than `freshness.price_max_age_days` (default 30) and an exchange rate older than `freshness.rate_max_age_days` (default 7) or missing its source/date. Fix each before continuing:
 
-**사용자가 표현 스킬을 지정하면** 그 스킬을 불러와 따른다. 데이터는 그대로 `plan.json`과 `costlib.py`의 계산 결과(`config_cost`, `phase_table`, `scale_table`)를 쓰고, 표현만 그 스킬에 맡긴다. 예: `xlsx` 스킬 → 그 스킬의 규칙으로 통합 문서 작성, `dataviz` → 차트 디자인, `pptx` → 발표 자료, `docs`/아티팩트 → 공유용 문서. 지정이 없으면 위 두 스크립트를 쓴다.
+- **Stale price**: reopen its `source` (the official page/API), and update the price, `price_quote` and `as_of`. If the page moved, find the current official page and update `source` too. Same rules as section 4 — never just bump the date without re-reading the page.
+- **Exchange rate**: `python3 <skill>/scripts/update_rate.py plan.json --write` fetches the official ECB reference rate and writes `usd_to_display`, `as_of`, `source`. For a currency the ECB does not publish, take it from that country's central bank. Leave a rate the user set on purpose (`currency.fixed: true`).
+- Then update `price_as_of` and tell the user what changed (old → new for every price that moved, and the rate). If a change flips the recommendation, say so.
 
-엑셀 시트: 요약 / 구성안 비교 / 상세(구성안별) / 페이즈별 비용(누적 막대) / 규모별 비용(증폭비·1천 명당 비용·로그 곡선·예산 초과 MAU) / 기능-비용 페어 / 가정·출처. 요약의 환율 셀을 바꾸면 원화 열이 다시 계산된다.
+The build scripts run the same check and refuse to build final outputs while anything is stale, so this step cannot be skipped by accident.
 
-## 9. 답변 형식
+## 1. Gather inputs
 
-채팅 답변은 짧게, 결정 중심으로:
+| Input | Examples | If missing |
+|---|---|---|
+| Service region | Korea, Japan, mainland China, global | Always ask: regions, regulation and candidates depend on it |
+| Requirements | real-time chat, image upload, payments, 99.9% availability, in-country data | Ask. Separate must-haves from nice-to-haves |
+| Stack | Next.js + NestJS + PostgreSQL, game server, Python batch jobs | Ask. Check whether it containerizes and whether it is stateful |
+| Budget | $500/month, $10k upfront + $1k/month | Ask. Confirm the currency |
+| Phases | MVP / migration / scale-up | Default: MVP and scale-up. Add migration if there is on-prem today |
+| Expected scale | 2k DAU, 10k MAU → 100k MAU in a year | Ask per phase; if unknown, propose an industry default and mark it as an assumption |
+| On-prem today (migration) | servers, monthly running cost, data size | Ask when there is a migration phase |
+| Presentation | a skill the user has, e.g. `xlsx`, `dataviz`, `pptx`, `docs` | Default scripts: workbook + dashboard |
 
-1. 결론 한 줄: 추천 구성안, 단일/멀티, 기준 MAU에서 월 비용 (USD와 원화)
-2. 구성안 표 (월 비용, 예산 대비, 예산 초과 MAU, 용량 한계 MAU, 한 줄 차이). 현행 구성이 있으면 첫 줄에 둔다
-3. 페이즈별 비용 변화 요약, 이관이면 회수 기간
-4. 규모 증폭: 어느 구간에서 비용이 가파르게 느는지, 주도하는 기능
-5. 단가 출처 요약 (공급자별 공식 페이지, 확인 날짜). 초안이면 초안이라고 맨 앞에 쓴다
-6. 산출물 파일 링크
+Ask everything in one go. For anything left unanswered, use a sensible default and say so in the "Assumptions & sources" output.
 
-가격은 조사한 날짜 기준이며 세금·환율·약정 할인(RI/Savings Plan/CUD)·지원 플랜에 따라 달라진다는 점을 한 줄로 적는다. 약정 할인을 반영했으면 어디에 반영했는지 밝힌다.
+## 2. Requirements → capabilities
+
+Break requirements into capabilities that have a billing unit. Capability keys and common billing traps are in `references/capability-taxonomy.md`. Example: "image upload" → `storage` (GB-month) + `cdn` (GB transferred) + maybe `serverless` (resizing). Easy to miss: NAT and load balancers (`network`, `lb`), backups, logs and monitoring, CI minutes, support plans, domains and certificates.
+
+## 3. Pick candidate providers
+
+Filter by region and regulation first using `references/providers.md` (e.g. mainland China needs an ICP filing, so Tencent/Alibaba mainland regions are effectively required; Korean public sector needs CSAP-certified providers). Then keep 2–4 candidates per capability. Always include providers the user mentioned.
+
+## 4. Capability–price pairs — official price lists only
+
+These outputs drive budget decisions. Prices from memory, blogs, comparison sites or stale search snippets are often wrong, and one wrong price can flip the ranking of options. So **every price is checked directly on the provider's own pricing page or official pricing API.** No exceptions.
+
+- Sources: the official pages and APIs in `references/providers.md`. Prefer public APIs where they exist (Azure Retail Prices API, AWS Price List bulk JSON). Third-party write-ups, blogs, community answers and non-provider calculators are not sources: use them only as leads, then re-check the number on the official page.
+- Fill four fields for each catalog entry. If any is missing, the scripts refuse to build final outputs.
+  - `verified: true`
+  - `source`: the official page/API URL where that number actually appears
+  - `as_of`: the date you checked
+  - `price_quote`: the price text exactly as the page shows it (e.g. `"t4g.small $0.0208 per Hour"`, `"R2 Standard storage $0.015 / GB-month"`). Put monthly conversions and exchange-rate math in `notes`.
+- If a page cannot be opened (login, geo-block, client-side rendering) or the number cannot be found, do not fill in an estimate. Tell the user which item is blocked and why, then retry via an alternative SKU, the official API or another official document. If that still fails, get the value from the user and record that in `notes`.
+- Build with `--draft` only when an internal draft is truly needed. The workbook and dashboard titles are then marked "DRAFT · unverified or stale prices", and the reply must say clearly that it is a draft.
+- If subagents are available, research providers in parallel. Pass them the same four-field, official-pages-only rule, and spot-check a few returned `price_quote`s against their `source` yourself.
+
+If the display currency is not USD, get the exchange rate the same way: `scripts/update_rate.py` (official ECB reference rate) or the country's central bank, with `as_of` and `source`. Do not use a remembered rate.
+
+Use regional prices (Seoul `ap-northeast-2` costs more than N. Virginia). Check free allowances, tiered prices and minimum charges on the official page too — at small scale they decide most of the bill.
+
+## 5. Usage model
+
+Derive requests, transfer, storage and peak RPS from a single MAU figure. Formulas and industry defaults are in `references/usage-model.md`. Put values in `traffic_profile` and one line of justification per value in `traffic_profile_notes`. Measured numbers from the user (current traffic, average response size) override defaults.
+
+For services that **hold large per-session state in memory** — collaborative editing, drawing engines, game rooms — peak concurrent sessions, not RPS, decide server size. Model them with `concurrent_ratio` and `size_by` (see "Services sized by memory per session" in `references/usage-model.md`). If there is a current server, read its real specs and memory use (read-only, e.g. over SSH) and use them as the baseline.
+
+## 6. Three options and the single/multi decision
+
+If there is existing infrastructure, add a `current` option as the baseline. Look up its hidden required costs in official docs too (e.g. a paid plan needed for sending email).
+
+| Option | Rule |
+|---|---|
+| Lowest cost | Meets must-haves only. Free allowances, single AZ, serverless/BaaS; accepts more ops burden |
+| Best performance | Region close to users, multi-AZ, edge caching, read replicas, managed services. No cost ceiling, but no waste |
+| Budget fit | Maximizes performance and reliability while staying within budget at the target phase MAU. Also report the MAU at which it breaks the budget |
+
+Decide single vs multi-cloud with the points below, and write the decision and reasons in `decision`:
+- **Multi wins when**: one provider cannot cover the regions (mainland China + global); one capability has a large price gap (heavy transfer → put zero-egress Cloudflare R2/CDN in front); a BaaS (Supabase etc.) cuts development time a lot.
+- **Multi costs**: inter-cloud transfer, more bills, accounts and IAM to run, more failure points. When going multi, add inter-provider transfer as its own `network` item, and ops time as an `ops` item if it matters.
+- If the difference is small, recommend single. Simplicity is a cost too.
+
+If the budget-fit option cannot fit the budget, do not force it. State what would have to go for it to fit (e.g. drop multi-AZ → saves X per month).
+
+## 7. Phases and scale
+
+- **MVP**: low MAU, lowest-cost or budget-fit option. Free allowances can make cost look unrealistically low, so say where they run out.
+- **Migration (on-prem → cloud)**: set `onprem_monthly_usd` (current running cost: hardware depreciation, space/power, lines, share of staff) and one-time costs (data transfer, double running during cut-over, refactoring/consulting, dedicated lines). The scripts compute monthly savings and payback period. If cloud costs more, say so — the reason to migrate may not be cost.
+- **Scale-up**: high MAU, best-performance or budget-fit option plus new capabilities (search, AI, replicas). Use `upgrades` to switch SKUs by MAU range.
+- **Cost growth by scale**: for each `scale_tiers` value (default 1k/10k/100k/1M MAU) compute monthly cost, multiple of the first tier, and cost per 1,000 MAU. A cost multiple below the user multiple means economies of scale (fixed-cost heavy); similar means linear (transfer- and request-billed). Point out which capability drives the growth.
+- **Capacity-limit MAU**: looking only at the over-budget MAU makes a "cheap but cannot cope" setup look good. Also compute the MAU at which even the largest `size_by` step is not enough. With a current setup, this is often the most important result.
+
+## 8. Write plan.json → compute → outputs
+
+Format: `references/plan-schema.md`; full example: `assets/example-plan.json`. Create `plan.json` in the working folder, then:
+
+```bash
+python3 <skill>/scripts/costlib.py plan.json --check               # prices and rate verified and current?
+python3 <skill>/scripts/update_rate.py plan.json --write           # only if the display currency is not USD
+python3 <skill>/scripts/costlib.py plan.json                       # markdown summary to check the numbers
+uv run --script <skill>/scripts/build_workbook.py plan.json cloud-cost.xlsx
+python3 <skill>/scripts/build_diagrams.py plan.json diagrams/       # .mmd diagrams + dashboard.html
+```
+
+Without `uv`, `pip install openpyxl` and run with `python3`. Both build scripts list unverified or stale prices and a missing or stale exchange rate, and stop (sections 0 and 4). Read the `costlib.py` summary first and look for odd numbers (one item dominating the total, a required capability at $0, unrealistic instance counts) before building outputs.
+
+**If the user names a presentation skill**, load it and follow it. Keep the data from `plan.json` and the `costlib.py` results (`config_cost`, `phase_table`, `scale_table`); only the presentation goes to that skill. E.g. `xlsx` → build the workbook under that skill's rules, `dataviz` → chart design, `pptx` → a deck, `docs`/artifacts → a shareable document. Without one, use the two scripts above.
+
+Workbook sheets: summary / options compared / one detail sheet per option / cost by phase (stacked bars) / cost by scale (multipliers, cost per 1k MAU, log curve, over-budget MAU) / capability-price pairs / assumptions & sources. Changing the exchange-rate cell on the summary sheet recalculates every local-currency column. The display currency defaults to KRW for `ko` and USD for `en`; set `project.currency` to change it. A non-USD rate must carry `as_of` and `source` (section 0).
+
+## 9. Reply format
+
+Keep the chat reply short and decision-focused:
+
+1. One-line conclusion: recommended option, single/multi, monthly cost at the base MAU (USD, plus local currency if it is not USD)
+2. Options table (monthly cost, vs budget, over-budget MAU, capacity-limit MAU, one-line difference). Put the current setup first if there is one
+3. Cost by phase; payback period for a migration
+4. Scale: where cost climbs steeply and which capability drives it
+5. Price sources (official page per provider, date checked) and the exchange rate with its date. If prices or the rate were refreshed in this run, list what changed. If it is a draft, say so first
+6. Links to the output files
+
+Add one line noting that prices are as of the check date and vary with tax, exchange rates, commitments (RI/Savings Plans/CUD) and support plans. If commitment discounts were applied, say where.

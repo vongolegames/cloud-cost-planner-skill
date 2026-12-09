@@ -1,4 +1,4 @@
-"""cloud-cost-planner 계산 엔진과 산출물 스크립트 테스트. 표준 라이브러리 unittest만 쓴다.
+"""Tests for the cloud-cost-planner calculator and output scripts. Standard-library unittest only.
 
     python3 -m unittest discover -s tests -v
 """
@@ -10,6 +10,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,10 @@ sys.path.insert(0, str(SCRIPTS))
 
 import costlib as cl  # noqa: E402
 import build_diagrams  # noqa: E402
+import i18n  # noqa: E402
+import update_rate  # noqa: E402
+
+TODAY = date(2026, 12, 10)  # BASE_PLAN prices were checked 2026-12-09
 
 HAS_OPENPYXL = importlib.util.find_spec("openpyxl") is not None
 
@@ -127,7 +132,7 @@ class PricingTest(unittest.TestCase):
 class VerificationGateTest(unittest.TestCase):
     def test_all_verified_passes(self):
         plan = load(BASE_PLAN)
-        cl.require_verified(plan)
+        cl.require_verified(plan, today=TODAY)
         self.assertFalse(plan["_draft"])
 
     def test_missing_quote_blocks(self):
@@ -141,7 +146,7 @@ class VerificationGateTest(unittest.TestCase):
 
     def test_non_url_source_blocks(self):
         bad = copy.deepcopy(BASE_PLAN)
-        bad["catalog"][1]["source"] = "기억"
+        bad["catalog"][1]["source"] = "from memory"
         with self.assertRaises(SystemExit):
             cl.require_verified(load(bad))
 
@@ -152,6 +157,84 @@ class VerificationGateTest(unittest.TestCase):
         cl.require_verified(plan, draft=True)
         self.assertTrue(plan["_draft"])
         self.assertEqual(cl.unverified(plan), ["vm-s"])
+
+
+ECB_SAMPLE = b"""<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+<Cube><Cube time="2026-12-08"><Cube currency="USD" rate="1.1000"/><Cube currency="JPY" rate="165.00"/>
+<Cube currency="KRW" rate="1540.00"/></Cube></Cube></gesmes:Envelope>"""
+
+
+def ko_plan(currency=None, **extra) -> dict:
+    plan = copy.deepcopy(BASE_PLAN)
+    plan["project"]["locale"] = "ko"
+    if currency is not None:
+        plan["project"]["currency"] = currency
+    plan.update(extra)
+    return load(plan)
+
+
+class FreshnessTest(unittest.TestCase):
+    RATE = {"display": "KRW", "usd_to_display": 1400, "as_of": "2026-12-08", "source": "https://www.ecb.europa.eu/x"}
+
+    def test_prices_go_stale_after_limit(self):
+        plan = load(BASE_PLAN)
+        self.assertEqual(cl.stale_prices(plan, date(2027, 1, 8)), [])              # 30 days: still fine
+        stale = cl.stale_prices(plan, date(2027, 1, 9))                            # 31 days
+        self.assertEqual([i for i, _, _ in stale], ["vm-s", "vm-l", "egress", "store", "nat"])
+        self.assertEqual(stale[0][2], 31)
+
+    def test_limit_from_plan(self):
+        plan = copy.deepcopy(BASE_PLAN)
+        plan["freshness"] = {"price_max_age_days": 0}
+        self.assertEqual(len(cl.stale_prices(load(plan), TODAY)), 5)
+
+    def test_bad_date_is_stale(self):
+        plan = copy.deepcopy(BASE_PLAN)
+        plan["catalog"][0]["as_of"] = "last month"
+        self.assertEqual(cl.stale_prices(load(plan), TODAY), [("vm-s", "last month", None)])
+
+    def test_gate_blocks_stale_prices(self):
+        plan = load(BASE_PLAN)
+        with self.assertRaises(SystemExit) as ctx:
+            cl.require_verified(plan, today=date(2027, 3, 1))
+        self.assertIn("days ago", str(ctx.exception))
+        self.assertIn("update_rate.py", str(ctx.exception))
+
+    def test_usd_needs_no_rate(self):
+        self.assertEqual(cl.rate_problems(load(BASE_PLAN), TODAY), [])
+
+    def test_rate_missing_unsourced_stale_fixed(self):
+        self.assertEqual(len(cl.rate_problems(ko_plan(), TODAY)), 1)                               # no rate at all
+        self.assertEqual(cl.rate_problems(ko_plan(dict(self.RATE)), TODAY), [])                    # 2 days old
+        self.assertEqual(len(cl.rate_problems(ko_plan({**self.RATE, "source": ""}), TODAY)), 1)
+        old = ko_plan({**self.RATE, "as_of": "2026-11-01"})
+        self.assertIn("2026-11-01", cl.rate_problems(old, TODAY)[0])
+        self.assertEqual(cl.rate_problems(ko_plan({**self.RATE, "as_of": "2026-01-01", "fixed": True}), TODAY), [])
+        self.assertEqual(len(cl.rate_problems(ko_plan(dict(self.RATE), freshness={"rate_max_age_days": 1}), TODAY)), 1)
+
+    def test_check_report(self):
+        ok, text = cl.check_report(load(BASE_PLAN), TODAY)
+        self.assertTrue(ok)
+        ok, text = cl.check_report(ko_plan(), TODAY)
+        self.assertFalse(ok)
+        self.assertIn("환율", text)
+
+    def test_parse_ecb_and_cross_rate(self):
+        day, rates = update_rate.parse_ecb(ECB_SAMPLE)
+        self.assertEqual(day, "2026-12-08")
+        self.assertAlmostEqual(update_rate.usd_to("KRW", rates), 1400.0)
+        self.assertAlmostEqual(update_rate.usd_to("JPY", rates), 150.0)
+        self.assertAlmostEqual(update_rate.usd_to("EUR", rates), 1 / 1.1)
+        with self.assertRaises(KeyError):
+            update_rate.usd_to("TWD", rates)
+
+    def test_set_rate_makes_plan_current(self):
+        raw = copy.deepcopy(BASE_PLAN)
+        raw["project"]["locale"] = "ko"
+        update_rate.set_rate(raw, "KRW", 1400.123456, "2026-12-08")
+        self.assertEqual(raw["project"]["currency"]["usd_to_display"], 1400.1235)
+        self.assertEqual(cl.rate_problems(load(raw), TODAY), [])
 
 
 class ValidateTest(unittest.TestCase):
@@ -178,16 +261,17 @@ class OutputsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             build_diagrams.build(str(EXAMPLE), d, draft=True)
             html = (Path(d) / "dashboard.html").read_text(encoding="utf-8")
-            self.assertIn("초안·단가 미확인", html)
+            self.assertIn("DRAFT · unverified or stale prices", html)
+            self.assertIn('<html lang="en">', html)
             mmd = sorted(p.name for p in Path(d).glob("architecture-*.mmd"))
             self.assertEqual(mmd, ["architecture-budget.mmd", "architecture-lowest.mmd", "architecture-performance.mmd"])
             self.assertTrue((Path(d) / "architecture-budget.mmd").read_text(encoding="utf-8").startswith("flowchart LR"))
 
     def test_summary_markdown_runs(self):
         md = cl.summary_markdown(cl.load_plan(EXAMPLE))
-        self.assertIn("용량 한계 MAU", md)
+        self.assertIn("Capacity-limit MAU", md)
 
-    @unittest.skipUnless(HAS_OPENPYXL, "openpyxl 없음 (uv run --with openpyxl python3 -m unittest ...)")
+    @unittest.skipUnless(HAS_OPENPYXL, "no openpyxl (uv run --with openpyxl python3 -m unittest ...)")
     def test_workbook_from_example(self):
         import build_workbook
         from openpyxl import load_workbook
@@ -195,9 +279,78 @@ class OutputsTest(unittest.TestCase):
             out = Path(d) / "x.xlsx"
             build_workbook.build(str(EXAMPLE), str(out), draft=True)
             wb = load_workbook(out)
+            self.assertEqual(wb.sheetnames[:2], ["Summary", "Options compared"])
+            self.assertIn("Cost by scale", wb.sheetnames)
+            self.assertTrue(str(wb["Summary"]["A1"].value).startswith("[DRAFT · unverified or stale prices]"))
+            self.assertEqual(wb["Summary"]["C7"].value, 1.0)               # USD display by default
+            self.assertIn("'Summary'!$C$7", wb["Summary"]["F13"].value)  # local column follows the rate cell
+            self.assertTrue(wb["Summary"].column_dimensions["F"].hidden)  # ...and is hidden while it repeats USD
+
+    @unittest.skipUnless(HAS_OPENPYXL, "no openpyxl")
+    def test_workbook_korean(self):
+        import build_workbook
+        from openpyxl import load_workbook
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "x.xlsx"
+            build_workbook.build(str(korean_example(d)), str(out), draft=True)
+            wb = load_workbook(out)
             self.assertEqual(wb.sheetnames[:2], ["요약", "구성안 비교"])
-            self.assertIn("규모별 비용", wb.sheetnames)
-            self.assertTrue(str(wb["요약"]["A1"].value).startswith("[초안·단가 미확인]"))
+            self.assertTrue(str(wb["요약"]["A1"].value).startswith("[초안·단가 미확인 또는 오래됨]"))
+            self.assertEqual(wb["요약"]["C7"].value, 1400.0)               # KRW display by default
+            self.assertIn("'요약'!$C$7", wb["요약"]["F13"].value)
+            self.assertEqual(wb["요약"]["F13"].number_format, '#,##0"원"')
+            self.assertFalse(wb["요약"].column_dimensions["F"].hidden)
+
+
+def korean_example(d: str) -> Path:
+    plan = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    plan["project"]["locale"] = "ko"
+    p = Path(d) / "plan-ko.json"
+    p.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+class LocaleTest(unittest.TestCase):
+    def test_every_locale_has_every_key(self):
+        en = set(i18n.STRINGS["en"])
+        for loc, table in i18n.STRINGS.items():
+            self.assertEqual(set(table), en, f"{loc} keys differ from en")
+
+    def test_unknown_locale_falls_back_to_english(self):
+        self.assertEqual(i18n.locale_of({"project": {"locale": "fr"}}), "en")
+        self.assertEqual(cl.breach_label(None, {"project": {"locale": "fr"}}), "Never")
+
+    def test_labels_follow_locale(self):
+        ko = {"project": {"locale": "ko"}}
+        self.assertEqual(cl.breach_label(None, ko), "초과 안 함")
+        self.assertEqual(cl.limit_label(None, ko), "한계 없음")
+        self.assertEqual(cl.limit_label(0), "Over from the smallest scale")
+
+    def test_errors_follow_locale(self):
+        bad = copy.deepcopy(BASE_PLAN)
+        bad["project"]["locale"] = "ko"
+        del bad["catalog"][0]["price_quote"]
+        with self.assertRaises(SystemExit) as ctx:
+            cl.require_verified(load(bad))
+        self.assertIn("가격표 원문 인용", str(ctx.exception))
+
+    def test_display_currency_defaults_and_override(self):
+        self.assertEqual(cl.display_currency({"project": {}}), ("USD", 1.0))
+        self.assertEqual(cl.display_currency({"project": {"locale": "ko"}}), ("KRW", 1400.0))
+        self.assertEqual(cl.display_currency({"project": {"currency": {"display": "JPY", "usd_to_display": 150}}}), ("JPY", 150))
+        self.assertEqual(cl.fmt_local(140000, "KRW", "ko"), "140,000원")
+        self.assertEqual(cl.fmt_local(140000, "KRW", "en"), "₩140,000")
+        self.assertEqual(cl.fmt_local(1234, "TWD"), "1,234 TWD")
+
+    def test_korean_dashboard(self):
+        with tempfile.TemporaryDirectory() as d:
+            build_diagrams.build(str(korean_example(d)), d, draft=True)
+            html = (Path(d) / "dashboard.html").read_text(encoding="utf-8")
+            self.assertIn('<html lang="ko">', html)
+            self.assertIn("초안·단가 미확인", html)
+            self.assertIn("원", html)
+            mmd = (Path(d) / "architecture-budget.mmd").read_text(encoding="utf-8")
+            self.assertIn("사용자", mmd)
 
 
 if __name__ == "__main__":

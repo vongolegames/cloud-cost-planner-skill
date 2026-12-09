@@ -1,40 +1,42 @@
 # cloud-cost-planner
 
-Claude skill that compares cloud providers using **official price lists only**, proposes lowest-cost / best-performance / budget-fit setups (single or multi-cloud), and reports how costs change by project phase and by MAU — as an Excel workbook, Mermaid architecture diagrams and an HTML dashboard. The skill's instructions are written in Korean.
+A Claude skill that takes a project's service region, requirements, stack and budget, researches **capability–price pairs from official price lists only**, decides single vs multi-cloud, and proposes three setups — lowest cost, best performance, budget fit — with their cost structure. It also shows how cost changes by project phase and by MAU, as an Excel workbook, Mermaid architecture diagrams and an HTML dashboard.
 
----
+Outputs come in English or Korean (`project.locale`), following the language you ask in.
 
-서비스 지역·요구 사항·스택·예산을 받아 여러 클라우드의 **기능-가격 쌍을 공식 가격표에서 조사**하고, 단일/멀티 클라우드를 정한 뒤 세 구성안(최저 비용·최고 성능·예산 적정)을 비용 구조와 함께 제안하는 스킬입니다.
+> 한국어: 서비스 지역·요구 사항·스택·예산을 받아 공식 가격표로 클라우드 비용을 비교하고 최저 비용·최고 성능·예산 적정 구성안을 제안합니다. 한국어로 요청하면 엑셀·대시보드도 한국어(원화 표시)로 나옵니다.
 
-## 무엇을 하나
+## What it does
 
-1. 입력 받기: 서비스 지역, 요구 사항, 스택, 예산, 페이즈(MVP·이관·고도화), 예상 DAU/MAU, 현행 인프라
-2. 요구 사항을 과금 단위가 있는 기능으로 분해 (NAT·백업·로그처럼 놓치기 쉬운 항목 포함)
-3. 지역·규제로 후보 공급자 거르기 (중국 본토 ICP, 한국 공공 CSAP 등)
-4. **공식 가격 페이지·공식 가격 API에서 단가 확인** — 항목마다 출처 URL, 확인 날짜, 가격표 원문 인용을 남긴다
-5. MAU 하나에서 요청·전송·스토리지·피크 RPS·동시 세션을 계산하는 사용량 모델
-6. 현행(있으면) + 세 구성안, 단일/멀티 결정과 근거
-7. 페이즈별 비용, MAU 구간별 증폭비, 예산 초과 MAU, **용량 한계 MAU**
-8. 엑셀 통합 문서 + 구성도 + 대시보드
+1. Gathers inputs: service region, requirements, stack, budget, phases (MVP, migration, scale-up), expected DAU/MAU, current infrastructure
+2. Breaks requirements into billable capabilities (including easy-to-miss items such as NAT, backups, logs)
+3. Filters candidate providers by region and regulation (mainland China ICP, Korean public-sector CSAP, …)
+4. **Checks every price on the provider's official pricing page or API** — each entry keeps its source URL, check date and a verbatim price quote
+5. Builds a usage model that derives requests, transfer, storage, peak RPS and concurrent sessions from one MAU figure
+6. Lays out the current setup (if any) plus three options, and the single/multi-cloud decision with reasons
+7. Computes cost by phase, cost multiple per MAU tier, the MAU at which each option breaks the budget, and its **capacity-limit MAU**
+8. Writes an Excel workbook, architecture diagrams and a dashboard
 
-다루는 공급자: AWS, Azure, GCP, Oracle, Cloudflare, Vercel, Netlify, Fly.io, Render, Railway, Supabase, Firebase, Neon, PlanetScale, MongoDB Atlas, Upstash, GitHub, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, NHN Cloud, KT Cloud, Hetzner, DigitalOcean, Vultr, Linode. 목록은 [providers.md](skills/cloud-cost-planner/references/providers.md)에서 늘릴 수 있습니다.
+Providers covered: AWS, Azure, GCP, Oracle, Cloudflare, Vercel, Netlify, Fly.io, Render, Railway, Supabase, Firebase, Neon, PlanetScale, MongoDB Atlas, Upstash, GitHub, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, NHN Cloud, KT Cloud, Hetzner, DigitalOcean, Vultr, Linode. Extend the list in [providers.md](skills/cloud-cost-planner/references/providers.md).
 
-## 공식 단가 확인은 필수
+## Official prices are mandatory
 
-`catalog`의 모든 항목에 `verified: true`, 공식 `source` URL, `as_of`, `price_quote`(가격표 문구 그대로)가 있어야 산출물이 만들어집니다. 하나라도 빠지면 스크립트가 빠진 항목을 보여주고 멈춥니다. 내부 검토용 초안은 `--draft`로만 만들 수 있고, 그때는 모든 산출물에 "초안·단가 미확인"이 표시됩니다.
+Outputs are built only when every `catalog` entry has `verified: true`, an official `source` URL, `as_of` and `price_quote` (the price text exactly as published). If any is missing, the scripts list the gaps and stop. An internal draft can be built with `--draft`; every output is then marked "DRAFT · unverified or stale prices".
 
-## 설치
+### Kept current
 
-### Claude Code — 플러그인 마켓플레이스
+Every run starts with `costlib.py plan.json --check`. Prices checked more than 30 days ago and an exchange rate older than 7 days (both configurable in `freshness`) are refreshed before anything else: stale prices are re-read from their official source, and `scripts/update_rate.py` fetches the official ECB reference rate. The build scripts refuse to produce final outputs while anything is stale.
 
-이 폴더를 GitHub 저장소로 올린 뒤:
+## Install
+
+### Claude Code — plugin marketplace
 
 ```text
 /plugin marketplace add vongolegames/cloud-cost-planner-skill
 /plugin install cloud-cost-planner@cloud-cost-planner
 ```
 
-### Claude Code — 스킬 폴더에 직접
+### Claude Code — skills folder
 
 ```bash
 cp -R skills/cloud-cost-planner ~/.claude/skills/
@@ -42,46 +44,53 @@ cp -R skills/cloud-cost-planner ~/.claude/skills/
 
 ### claude.ai
 
-[`dist/cloud-cost-planner.skill`](dist/)을 내려받아 스킬 관리 화면에서 올립니다. 파일은 `tools/package.sh`로 만듭니다.
+Download `cloud-cost-planner.skill` from the [Releases](https://github.com/vongolegames/cloud-cost-planner-skill/releases) page and upload it in your skill settings. `tools/package.sh` builds the file.
 
-## 사용
+## Usage
 
 ```text
-한국 대상 웹툰 앱 MVP야. Next.js + NestJS + PostgreSQL, 월 예산 30만 원, 1년 뒤 MAU 5만 예상.
-클라우드 구성이랑 비용 정리해줘. 엑셀로.
+We're building an MVP for a webtoon app in Korea. Next.js + NestJS + PostgreSQL,
+$250/month budget, expecting 50k MAU in a year. Lay out the cloud setup and costs, in Excel.
 ```
 
-"서버비 얼마나 나와", "AWS vs Cloudflare", "MAU 늘면 비용", "이관 비용" 같은 요청에서도 동작합니다. 표현에 쓸 스킬(`xlsx`, `dataviz`, `pptx` 등)을 지정하면 계산 결과는 그대로 두고 표현만 그 스킬에 맡깁니다.
+It also triggers on requests like "how much will hosting cost", "AWS vs Cloudflare", "what happens to cost as MAU grows", "migration cost", or the Korean "서버비 얼마나 나와". If you name a presentation skill (`xlsx`, `dataviz`, `pptx`, …), the numbers stay the same and only the presentation goes to that skill.
 
-## 산출물
+## Outputs
 
-| 파일 | 내용 |
+| File | Contents |
 |---|---|
-| `*.xlsx` | 요약 · 구성안 비교 · 구성안별 상세 · 페이즈별 비용(누적 막대) · 규모별 비용(증폭비, 1천 명당 비용, 로그 곡선, 예산 초과·용량 한계 MAU) · 기능-비용 페어 · 가정·출처. 요약의 환율 셀을 바꾸면 원화 열이 다시 계산됩니다 |
-| `architecture-<구성안>.mmd` | 공급자별로 묶은 구성도 (Mermaid) |
-| `dashboard.html` | 카드 요약 · 구성도 탭 · 페이즈 누적 막대 · MAU 비용 곡선 (구성도는 Mermaid CDN으로 그림) |
+| `*.xlsx` | Summary · options compared · detail per option · cost by phase (stacked bars) · cost by scale (multiples, cost per 1k MAU, log curve, over-budget and capacity-limit MAU) · capability–price pairs · assumptions & sources. Changing the exchange-rate cell on the summary sheet recalculates the local-currency columns |
+| `architecture-<option>.mmd` | Architecture grouped by provider (Mermaid) |
+| `dashboard.html` | Summary cards · diagram tabs · phase stacked bars · MAU cost curve (diagrams rendered with Mermaid from a CDN) |
 
-## 요구 사항
+## Language and currency
 
-- Python 3.10 이상
-- 엑셀 생성: `uv`(스크립트에 의존성 선언됨) 또는 `pip install openpyxl`
-- 계산(`costlib.py`)과 구성도(`build_diagrams.py`)는 표준 라이브러리만 씁니다
-- 가격 조사에는 웹 검색·페치 도구가 있는 에이전트 환경이 필요합니다
+- `project.locale`: `"en"` (default) or `"ko"`. Sheet names, headers, dashboard and warnings follow it. To add a language, add a block to [`scripts/i18n.py`](skills/cloud-cost-planner/scripts/i18n.py).
+- `project.currency`: display currency (default USD for `en`, KRW for `ko`). A non-USD rate carries `as_of` and `source`; `update_rate.py plan.json --write` fills them from the ECB. Set `"fixed": true` for a rate you chose on purpose, such as a company budget rate.
 
-## 구조
+## Requirements
+
+- Python 3.10+
+- Workbook: `uv` (dependencies declared in the script) or `pip install openpyxl`
+- The calculator (`costlib.py`), diagrams (`build_diagrams.py`) and rate update (`update_rate.py`) use the standard library only
+- Price research needs an agent environment with web search/fetch tools
+
+## Layout
 
 ```text
-.claude-plugin/          plugin.json, marketplace.json
+.claude-plugin/          plugin.json, marketplace.json, icon.png
 skills/cloud-cost-planner/
-  SKILL.md               워크플로
-  references/            공급자 목록, 기능 분류, 사용량 모델, plan.json 형식
-  scripts/               costlib.py(계산), build_workbook.py(엑셀), build_diagrams.py(구성도·대시보드)
-  assets/example-plan.json   형식 예시 (단가는 임의 값이라 --draft로만 빌드됨)
+  SKILL.md               workflow
+  references/            providers, capability taxonomy, usage model, plan.json format
+  scripts/               costlib.py (calculation, checks), i18n.py (output strings), update_rate.py (ECB rate),
+                         build_workbook.py (Excel), build_diagrams.py (diagrams, dashboard)
+  assets/example-plan.json   format example (made-up prices, so it builds only with --draft)
 tests/                   python3 -m unittest
-tools/package.sh         검증 + 테스트 + dist/cloud-cost-planner.skill 생성
+tools/package.sh         validate + test + build dist/cloud-cost-planner.skill
+tools/make_icon.py       redraw the plugin icon in code (uv run --script)
 ```
 
-## 개발
+## Development
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -89,15 +98,15 @@ tools/package.sh
 claude plugin validate .
 ```
 
-## 한계
+## Limits
 
-| 하는 것 | 보장하지 않는 것 |
+| Does | Does not guarantee |
 |---|---|
-| 모든 단가를 공식 출처·날짜·원문 인용과 함께 기록 | 조사 이후의 가격 변경, 세금, 개별 계약·약정 할인 |
-| 가정(트래픽 프로필)을 산출물에 근거와 함께 표시 | 가정의 정확성 — 실측치로 바꿔야 합니다 |
-| 용량 한계 MAU로 '싸지만 감당 못 하는' 구성을 드러냄 | 성능 수치(처리량·세션 메모리)는 부하 테스트로 확인해야 합니다 |
-| 규제·지역 체크리스트 제시 | 법률 자문 |
+| Records every price with its official source, date and verbatim quote | Price changes after the check, tax, individual contracts or commitment discounts |
+| Shows assumptions (traffic profile) in the outputs with their grounds | That the assumptions are right — replace them with measurements |
+| Exposes "cheap but cannot cope" setups through the capacity-limit MAU | Performance figures (throughput, memory per session) — confirm with load tests |
+| Provides a region and regulation checklist | Legal advice |
 
-## 라이선스
+## License
 
 MIT — [LICENSE](LICENSE)

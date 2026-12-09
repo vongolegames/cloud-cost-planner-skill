@@ -1,8 +1,19 @@
-# 변경 기록
+# Changelog
+
+## 0.2.0 — 2026-12-09
+
+- Skill instructions (`SKILL.md`, `references/`) rewritten in English. The description keeps Korean and Japanese trigger phrases.
+- Outputs in English or Korean: `project.locale` (`en` default, `ko`) drives sheet names, headers, dashboard, diagram labels, CLI summary and error messages. Strings live in `scripts/i18n.py`.
+- Display currency defaults by locale (USD for `en`, KRW at 1,400 for `ko`); `project.currency` overrides it, with symbols for USD/KRW/JPY/EUR/GBP/CNY.
+- Example plan translated to English.
+- Freshness check on every run: `costlib.py plan.json --check` lists prices whose `as_of` is older than 30 days and a non-USD exchange rate older than 7 days or missing its source/date (`freshness` overrides the limits). The build scripts refuse final outputs until they are refreshed (`--draft` still allowed, marked as such).
+- `scripts/update_rate.py`: fetches the official ECB reference rate (USD→X crossed through EUR) and writes `usd_to_display`, `as_of`, `source`. `currency.fixed: true` keeps a rate the user chose.
+- Workbook shows the rate's date and source next to it and marks stale prices "Out of date"; the dashboard shows the rate and its date.
+- Plugin icon (`.claude-plugin/icon.png`, drawn in code by `tools/make_icon.py`) and marketplace description. `claude plugin validate --strict` passes with no warnings.
 
 ## 0.1.0 — 2026-12-09
 
-- 첫 공개 준비판.
-- 입력 → 기능 분해 → 공식 단가 조사 → 사용량 모델 → 현행·세 구성안 → 페이즈·규모별 비용 → 엑셀·구성도·대시보드.
-- 공식 단가 확인 필수: `verified`·`source`·`as_of`·`price_quote`가 없으면 산출물 생성을 멈춘다(`--draft`로만 우회).
-- 동시 세션 기준 SKU 선택(`size_by`, `concurrent_ratio`)과 용량 한계 MAU.
+- First release.
+- Inputs → capabilities → official price research → usage model → current setup and three options → cost by phase and scale → workbook, diagrams and dashboard.
+- Official prices are mandatory: builds stop without `verified`, `source`, `as_of` and `price_quote` (only `--draft` bypasses this).
+- SKU selection by concurrent sessions (`size_by`, `concurrent_ratio`) and capacity-limit MAU.

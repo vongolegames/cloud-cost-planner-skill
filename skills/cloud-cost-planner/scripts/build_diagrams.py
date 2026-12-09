@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""plan.json → 구성도(Mermaid)와 비용 대시보드(HTML).
+"""plan.json → architecture diagrams (Mermaid) and a cost dashboard (HTML).
 
-    python3 build_diagrams.py plan.json OUT_DIR
+    python3 build_diagrams.py plan.json OUT_DIR [--draft]
 
-만드는 파일:
-  OUT_DIR/architecture-<config>.mmd   구성안별 아키텍처 (Mermaid flowchart)
-  OUT_DIR/dashboard.html              구성도 + 페이즈별 누적 막대 + MAU별 비용 곡선 (SVG 내장)
+Writes:
+  OUT_DIR/architecture-<config>.mmd   architecture per option (Mermaid flowchart)
+  OUT_DIR/dashboard.html              diagrams + stacked bars by phase + cost curve by MAU (inline SVG)
 
-구성안에 "mermaid" 필드가 있으면 자동 생성 대신 그 내용을 쓴다.
-대시보드의 구성도는 Mermaid CDN으로 그린다. 오프라인이면 원문이 그대로 보인다.
-표준 라이브러리만 쓴다.
+If an option has a "mermaid" field, that text is used instead of the generated diagram.
+The dashboard draws diagrams with Mermaid from a CDN; offline, the source text shows instead.
+Standard library only. Labels follow project.locale (en/ko).
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import costlib as cl  # noqa: E402
+from i18n import T  # noqa: E402
 
 EDGE = ["dns", "cdn", "waf", "edge", "lb"]
 APP = ["compute", "container", "serverless", "api_gateway", "baas"]
@@ -38,18 +39,19 @@ def _nid(s: str) -> str:
 def mermaid_for(plan: dict, cfg: dict, mau: float) -> str:
     if cfg.get("mermaid"):
         return cfg["mermaid"].strip()
+    t = T(plan)
     lines = cl.config_cost(plan, cfg["id"], mau)["lines"]
     by_provider: dict[str, list[dict]] = {}
     for l in lines:
         by_provider.setdefault(l["provider"], []).append(l)
 
-    out = ["flowchart LR", '  U(["사용자"])']
+    out = ["flowchart LR", f'  U(["{t("users")}"])']
     nodes: dict[str, list[str]] = {}
     for prov, ls in by_provider.items():
         out.append(f'  subgraph {_nid("P_" + prov)}["{prov}"]')
         for l in ls:
             nid = _nid(f"{l['capability']}_{l['catalog_id']}")
-            label = f"{l['service']}<br/><small>{l['capability']} · ${l['monthly_usd']:,.0f}/월</small>"
+            label = f"{l['service']}<br/><small>{l['capability']} · ${l['monthly_usd']:,.0f}{t("per_month")}</small>"
             shape = f'[("{label}")]' if l["capability"] in ("db", "storage", "backup") else f'["{label}"]'
             out.append(f"    {nid}{shape}")
             nodes.setdefault(l["capability"], []).append(nid)
@@ -91,13 +93,13 @@ def _nice_max(v: float) -> float:
     return 10 * e
 
 
-def svg_stacked(rows: list[dict], w: int = 720, h: int = 340) -> str:
+def svg_stacked(rows: list[dict], t: T, w: int = 720, h: int = 340) -> str:
     caps = sorted({c for r in rows for c in r["by_capability"]})
     pad_l, pad_b, pad_t, pad_r = 70, 56, 20, 160
     iw, ih = w - pad_l - pad_r, h - pad_t - pad_b
     vmax = _nice_max(max((sum(r["by_capability"].values()) for r in rows), default=1))
     bw = iw / max(len(rows), 1) * 0.55
-    s = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="페이즈별 월 비용">']
+    s = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(t("ch_phase"))}">']
     for k in range(5):
         y = pad_t + ih - ih * k / 4
         s.append(f'<line x1="{pad_l}" x2="{pad_l + iw}" y1="{y:.1f}" y2="{y:.1f}" class="grid"/>')
@@ -125,6 +127,7 @@ def svg_stacked(rows: list[dict], w: int = 720, h: int = 340) -> str:
 
 
 def svg_scale(plan: dict, st: dict, budget: float | None, w: int = 720, h: int = 340) -> str:
+    t = T(plan)
     tiers = st["tiers"]
     cfgs = plan["configs"]
     pad_l, pad_b, pad_t, pad_r = 70, 46, 20, 160
@@ -139,7 +142,7 @@ def svg_scale(plan: dict, st: dict, budget: float | None, w: int = 720, h: int =
     xlo, xhi = math.log10(tiers[0]), math.log10(tiers[-1])
     X = lambda m: pad_l + iw * (math.log10(m) - xlo) / ((xhi - xlo) or 1)  # noqa: E731
     Y = lambda v: pad_t + ih - ih * (math.log10(max(v, lo)) - math.log10(lo)) / (math.log10(hi) - math.log10(lo))  # noqa: E731
-    s = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="MAU별 월 비용">']
+    s = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(t("ch_scale"))}">']
     d = int(math.log10(lo))
     while 10 ** d <= hi:
         y = Y(10 ** d)
@@ -148,11 +151,11 @@ def svg_scale(plan: dict, st: dict, budget: float | None, w: int = 720, h: int =
         d += 1
     for m in tiers:
         s.append(f'<text x="{X(m):.1f}" y="{pad_t + ih + 18}" class="ax" text-anchor="middle">{m:,.0f}</text>')
-    s.append(f'<text x="{pad_l + iw / 2}" y="{h - 6}" class="ax sub" text-anchor="middle">MAU (로그)</text>')
+    s.append(f'<text x="{pad_l + iw / 2}" y="{h - 6}" class="ax sub" text-anchor="middle">{t("db_mau_log")}</text>')
     if budget:
         yb = Y(budget)
         s.append(f'<line x1="{pad_l}" x2="{pad_l + iw}" y1="{yb:.1f}" y2="{yb:.1f}" class="budget"/>')
-        s.append(f'<text x="{pad_l + iw - 4}" y="{yb - 6:.1f}" class="ax budgettxt" text-anchor="end">예산 ${budget:,.0f}</text>')
+        s.append(f'<text x="{pad_l + iw - 4}" y="{yb - 6:.1f}" class="ax budgettxt" text-anchor="end">{t("db_budget_line", v=f"{budget:,.0f}")}</text>')
     for j, c in enumerate(cfgs):
         col = PALETTE[j % len(PALETTE)]
         pts = [(X(r["mau"]), Y(r["total_usd"]), r) for r in st["configs"][c["id"]]]
@@ -193,30 +196,32 @@ pre.mermaid{background:transparent;margin:0}
 """
 
 
-def _payback(v: float | None) -> str:
-    return "-" if v is None else f"{v:.1f}개월"
+def _payback(v: float | None, t: T) -> str:
+    return "-" if v is None else t("db_payback_months", v=v)
 
 
 def dashboard(plan: dict) -> str:
     proj = plan.get("project", {})
     budget = proj.get("budget_monthly_usd")
-    base_mau = proj.get("target_mau") or (plan.get("phases") or [{"mau": 10000}])[0]["mau"]
-    rate = proj.get("currency", {}).get("usd_to_display", 1400)
+    t = T(plan)
+    base_mau = cl.base_mau(plan)
+    code, rate = cl.display_currency(plan)
     rec = plan.get("decision", {}).get("recommended_config")
     e = html.escape
 
     cards = []
     for cfg in plan["configs"]:
-        t = cl.config_cost(plan, cfg["id"], base_mau)["total_usd"]
+        tot = cl.config_cost(plan, cfg["id"], base_mau)["total_usd"]
         state = ""
         if budget:
-            state = f'<span class="{"ok" if t <= budget else "over"}">예산의 {t / budget * 100:.0f}%</span>'
+            state = f'<span class="{"ok" if tot <= budget else "over"}">{t("db_of_budget", pct=f"{tot / budget * 100:.0f}")}</span>'
         cap = cl.capacity_limit_mau(plan, cfg["id"])
-        cap_txt = "" if cap is None else f'<div class="k over">용량 한계 MAU {cl.limit_label(cap) if not cap else f"{cap:,.0f}"}</div>'
+        local = "" if code == "USD" else t("db_approx", v=cl.fmt_local(tot * rate, code, t.locale)) + (" · " if state else "")
+        cap_txt = "" if cap is None else f'<div class="k over">{t("db_cap", v=cl.limit_label(cap, plan) if not cap else f"{cap:,.0f}")}</div>'
         cards.append(f'<div class="card{" rec" if cfg["id"] == rec else ""}"><div class="k">{e(cfg.get("label", cfg["id"]))}'
-                     f'{" · 추천" if cfg["id"] == rec else ""} · {e(cfg.get("topology", ""))}</div>'
-                     f'<div class="v">${t:,.0f}<span class="k"> /월</span></div>'
-                     f'<div class="k">약 {t * rate:,.0f}원 · {state}</div>{cap_txt}'
+                     f'{t("db_rec") if cfg["id"] == rec else ""} · {e(cfg.get("topology", ""))}</div>'
+                     f'<div class="v">${tot:,.0f}<span class="k"> {t("per_month")}</span></div>'
+                     f'<div class="k">{local}{state}</div>{cap_txt}'
                      f'<div class="k" style="margin-top:6px">{e(cfg.get("summary", ""))}</div></div>')
 
     tabs, diagrams = [], []
@@ -239,30 +244,37 @@ def dashboard(plan: dict) -> str:
         rows = "".join(
             f"<tr><td>{e(p['label'])}</td><td>{e(plan['_configs'][p['config']].get('label', p['config']))}</td><td>{p['mau']:,.0f}</td>"
             f"<td>${p['monthly_usd']:,.0f}</td><td>{p['months']}</td><td>${p['one_time_usd']:,.0f}</td><td>${p['phase_total_usd']:,.0f}</td>"
-            f"<td>{_payback(p['payback_months'])}</td></tr>" for p in phases)
-        ph_html = (f'<h2>페이즈별 비용 변화</h2><div class="panel">{svg_stacked(phases)}</div>'
-                   f'<div class="panel" style="margin-top:12px"><table><tr><th>페이즈</th><th>구성안</th><th>MAU</th><th>월 비용</th><th>기간(월)</th>'
-                   f'<th>일회성</th><th>페이즈 합계</th><th>회수 기간</th></tr>{rows}</table></div>')
+            f"<td>{_payback(p['payback_months'], t)}</td></tr>" for p in phases)
+        th = "".join(f"<th>{e(t(k))}</th>" for k in ("db_th_phase", "db_th_option")) + "<th>MAU</th>" + "".join(
+            f"<th>{e(t(k))}</th>" for k in ("db_th_monthly", "db_th_months", "db_th_one_time", "db_th_total", "db_th_payback"))
+        ph_html = (f'<h2>{e(t("db_phases"))}</h2><div class="panel">{svg_stacked(phases, t)}</div>'
+                   f'<div class="panel" style="margin-top:12px"><table><tr>{th}</tr>{rows}</table></div>')
 
     uv = cl.unverified(plan)
-    warn = f'<div class="warn">공식 가격표로 확인하지 않은 단가가 {len(uv)}건 있습니다: {e(", ".join(uv))}</div>' if uv else ""
+    warn = f'<div class="warn">{e(t("db_warn", n=len(uv), ids=", ".join(uv)))}</div>' if uv else ""
+    meta = t("db_meta", regions=", ".join(proj.get("regions", [])), stack=proj.get("stack", ""),
+             mau=f"{base_mau:,.0f}", as_of=plan.get("price_as_of", "?"))
+    if budget:
+        meta += t("db_budget", budget=f"{budget:,.0f}")
+    if code != "USD":
+        meta += t("db_rate", code=code, rate=f"{rate:,.2f}", as_of=proj.get("currency", {}).get("as_of", "?"))
+    name = proj.get("name", t("project_fallback"))
     dec = plan.get("decision", {})
 
     return f"""<!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(proj.get('name', '클라우드 비용'))} — 구성·비용</title><style>{CSS}</style></head>
+<html lang="{t.locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{e(t("title", name=name))}</title><style>{CSS}</style></head>
 <body><main>
-<h1>{'[초안·단가 미확인] ' if plan.get('_draft') else ''}{e(proj.get('name', '프로젝트'))} — 클라우드 구성·비용 제안</h1>
-<div class="meta">서비스 지역 {e(', '.join(proj.get('regions', [])))} · 스택 {e(proj.get('stack', ''))} · 기준 MAU {base_mau:,.0f} · 단가 기준일 {e(plan.get('price_as_of', '?'))}
-{f' · 월 예산 ${budget:,.0f}' if budget else ''}</div>
+<h1>{e(t("draft_prefix")) if plan.get('_draft') else ''}{e(t("title", name=name))}</h1>
+<div class="meta">{e(meta)}</div>
 <div class="cards">{''.join(cards)}</div>
 {f'<p><b>{e(dec.get("topology", ""))}</b> — {e(dec.get("rationale", ""))}</p>' if dec else ''}
 {warn}
-<h2>구성도</h2><div class="panel"><div class="tabs" role="tablist">{''.join(tabs)}</div>{''.join(diagrams)}</div>
+<h2>{e(t("db_diagram"))}</h2><div class="panel"><div class="tabs" role="tablist">{''.join(tabs)}</div>{''.join(diagrams)}</div>
 {ph_html}
-<h2>사용자 규모에 따른 비용 증폭</h2><div class="panel">{svg_scale(plan, st, budget)}</div>
-<div class="panel" style="margin-top:12px"><table><tr><th>MAU (사용자 배수)</th>{head}</tr>{body}</table>
-<p class="meta">×는 첫 구간 대비 비용 배수. 사용자 배수보다 작으면 규모의 경제, 크면 규모가 커질수록 단위 비용이 오르는 구조.</p></div>
+<h2>{e(t("db_scale"))}</h2><div class="panel">{svg_scale(plan, st, budget)}</div>
+<div class="panel" style="margin-top:12px"><table><tr><th>{e(t("db_mau_mult"))}</th>{head}</tr>{body}</table>
+<p class="meta">{e(t("db_scale_note"))}</p></div>
 </main>
 <script type="module">
 import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
@@ -283,14 +295,14 @@ def build(plan_path: str, out_dir: str, draft: bool = False) -> None:
     cl.require_verified(plan, draft)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    base_mau = plan.get("project", {}).get("target_mau") or (plan.get("phases") or [{"mau": 10000}])[0]["mau"]
+    base_mau = cl.base_mau(plan)
     for cfg in plan["configs"]:
         p = out / f"architecture-{cfg['id']}.mmd"
         p.write_text(mermaid_for(plan, cfg, base_mau) + "\n", encoding="utf-8")
-        print(f"저장: {p}")
+        print(f"saved: {p}")
     p = out / "dashboard.html"
     p.write_text(dashboard(plan), encoding="utf-8")
-    print(f"저장: {p}")
+    print(f"saved: {p}")
 
 
 if __name__ == "__main__":
