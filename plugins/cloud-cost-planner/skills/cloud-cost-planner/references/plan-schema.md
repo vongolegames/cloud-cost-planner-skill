@@ -50,7 +50,23 @@ Full example: `assets/example-plan.json`. All amounts are USD per month (only `o
       "source": "https://...",          // official page/API URL where the number appears (no blogs or comparison sites)
       "as_of": "2026-12-09",            // date checked
       "price_quote": "t4g.small $0.0208 per Hour",  // page text verbatim. If any of these four is missing, builds stop
-      "notes": "On-demand, Linux. Original ¥xxx at 150 JPY/USD"
+      "notes": "On-demand, Linux. Original ¥xxx at 150 JPY/USD",
+      "price_api": {                    // optional, AWS and Azure only: scripts/check_prices.py checks and refreshes the price
+        "kind": "aws",                  // "aws": Price List bulk API, per-region CSV offer file
+        "service": "AmazonEC2",         // offer code (AmazonEC2, AmazonS3, AmazonRDS, AmazonLightsail, AWSLambda, AmazonCloudFront, AWSDataTransfer, AmazonBedrock …)
+        "region": "ap-northeast-2",     // offer file region; default: the entry's region
+        "match": {                      // CSV columns that must equal these values; TermType defaults to "OnDemand"
+          "usageType": "APN2-BoxUsage:t4g.small", "operation": "RunInstances",
+          "Tenancy": "Shared", "CapacityStatus": "Used", "Pre Installed S/W": "NA"
+        },
+        "starting_range": 0,            // optional: pick one tier of a tiered price
+        "field": "base_monthly_usd",    // pricing field it checks: unit_price_usd (default), base_monthly_usd, or "tiers"
+        "multiplier": 730,              // API unit → catalog unit (730 h/month; Lightsail bundles use 744)
+        "range_multiplier": 1,          // for "tiers": API range unit → driver unit
+        "tolerance": 0.005              // relative difference still counted as the same price (default 0.5%)
+      }
+      // Azure: {"kind": "azure", "filter": "<OData $filter for the Retail Prices API>",
+      //         "match": {"productName": "Virtual Machines BS Series"}, "tier_min": 0, "field": …, "multiplier": 730}
     }
   ],
 
@@ -107,3 +123,5 @@ Full example: `assets/example-plan.json`. All amounts are USD per month (only `o
 ## Checks
 
 `costlib.load_plan()` catches unknown `catalog_id`s, invalid `driver`s and unknown `config`s. The `build_*` scripts stop if any entry lacks the four official-price fields (verified, source, as_of, price_quote), if any `as_of` is older than `freshness.price_max_age_days`, or if a non-USD exchange rate is missing, unsourced or older than `freshness.rate_max_age_days`. Only `--draft` bypasses this, and outputs are then marked as a draft. Run `python3 scripts/costlib.py plan.json --check` first; it lists exactly what to refresh.
+
+`scripts/check_prices.py plan.json` compares every entry that has `price_api` with the API (`=` same, `≠` changed, `✗` the block matches no row or several SKUs/meters). `--write` sets the changed price and refreshes `verified`, `as_of`, `price_quote` (the API's own text) and `source` (the exact versioned offer file or API request). Exit code 0 all match or written, 1 a change or an unresolved block, 2 an API could not be reached. The block must pick exactly one SKU: add columns to `match` until it does (`--find` shows the candidates).

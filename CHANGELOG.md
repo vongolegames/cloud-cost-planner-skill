@@ -4,6 +4,7 @@
 
 - The plugin moved to `plugins/cloud-cost-planner/` (manifest, icon, skill, its own README) so `tests/` and `tools/` stay out of what plugin directories receive. The repo-root `marketplace.json` points there; install commands are unchanged.
 - skills.sh install (`npx skills add vongolegames/cloud-cost-planner-skill`) in the README, with `skills.sh.json` pointing the CLI at the skill.
+- `scripts/check_prices.py`: checks catalog entries that carry a `price_api` block against the public AWS Price List (per-region CSV offer files, streamed) and Azure Retail Prices APIs, with no account or key. `--write` refreshes the price, `price_quote`, `source` and `as_of`; `--find` lists rows for writing a block. Tiered prices map to `tiers`. SKILL.md runs it before the freshness check, and the example plan has two `price_api` entries.
 
 ## 0.3.0 — 2026-12-09
 

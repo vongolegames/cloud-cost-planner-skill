@@ -22,6 +22,7 @@ import costlib as cl  # noqa: E402
 import build_diagrams  # noqa: E402
 import i18n  # noqa: E402
 import update_rate  # noqa: E402
+import check_prices  # noqa: E402
 
 TODAY = date(2026, 12, 10)  # BASE_PLAN prices were checked 2026-12-09
 
@@ -385,6 +386,140 @@ def korean_example(d: str) -> Path:
     p = Path(d) / "plan-ko.json"
     p.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
     return p
+
+
+AWS_CSV = """"FormatVersion","v1.0"
+"Disclaimer","informational"
+"Publication Date","2026-12-07T22:03:56Z"
+"Version","20261207220356"
+"OfferCode","AmazonS3"
+"SKU","OfferTermCode","RateCode","TermType","PriceDescription","EffectiveDate","StartingRange","EndingRange","Unit","PricePerUnit","Currency","usageType","operation"
+"S1","T","S1.T.1","OnDemand","$0.025 per GB - first 50 TB","2026-11-01","0","51200","GB-Mo","0.0250000000","USD","APN2-TimedStorage-ByteHrs",""
+"S1","T","S1.T.2","OnDemand","$0.024 per GB - next 450 TB","2026-11-01","51200","512000","GB-Mo","0.0240000000","USD","APN2-TimedStorage-ByteHrs",""
+"S1","T","S1.T.3","OnDemand","$0.023 per GB - over 500 TB","2026-11-01","512000","Inf","GB-Mo","0.0230000000","USD","APN2-TimedStorage-ByteHrs",""
+"B2","T","B2.T.1","OnDemand","$0.01612 / Hour of 2GB bundle","2026-12-01","0","Inf","Hrs","0.0161200000","USD","APN2-BundleUsage:2GB","Bundle:2GB"
+"B2","R","B2.R.1","Reserved","reserved row is ignored","2026-12-01","0","Inf","Hrs","0.0100000000","USD","APN2-BundleUsage:2GB","Bundle:2GB"
+"B3","T","B3.T.1","OnDemand","$0.0161 / Hour of 2GB bundle (other OS)","2026-12-01","0","Inf","Hrs","0.0161000000","USD","APN2-BundleUsage:2GB","Bundle:2GB_win"
+"""
+
+AZURE_ITEMS = [
+    {"retailPrice": 0.017, "tierMinimumUnits": 0, "productName": "Virtual Machines BS Series Windows", "skuName": "B1s",
+     "meterName": "B1s", "meterId": "w", "type": "Consumption", "unitOfMeasure": "1 Hour", "armRegionName": "koreacentral"},
+    {"retailPrice": 0.013, "tierMinimumUnits": 0, "productName": "Virtual Machines BS Series", "skuName": "B1s",
+     "meterName": "B1s", "meterId": "l", "type": "Consumption", "unitOfMeasure": "1 Hour", "armRegionName": "koreacentral"},
+]
+
+
+def fake_aws(service, region):
+    return None, iter(AWS_CSV.splitlines(keepends=True))
+
+
+def api_entry(cid, pricing, price_api):
+    e = _item(cid, "compute", pricing)
+    e["price_api"] = price_api
+    return e
+
+
+class CheckPricesTest(unittest.TestCase):
+    def run_check(self, catalog, write=False):
+        plan = {"catalog": copy.deepcopy(catalog)}
+        code, out = check_prices.run(plan, write, "2026-12-10", aws_opener=fake_aws,
+                                     azure_get=lambda url: copy.deepcopy(AZURE_ITEMS))
+        return code, "\n".join(out), {c["id"]: c for c in plan["catalog"]}
+
+    def test_parse_offer_csv(self):
+        meta, rows = check_prices.aws_rows(AWS_CSV.splitlines(keepends=True))
+        self.assertEqual(meta["Version"], "20261207220356")
+        self.assertEqual(len(list(rows)), 6)
+
+    def test_matching_prices_pass(self):
+        code, out, _ = self.run_check([
+            api_entry("ls", {"driver": "fixed", "base_monthly_usd": 11.99},
+                      {"kind": "aws", "service": "AmazonLightsail", "region": "ap-northeast-2",
+                       "match": {"usageType": "APN2-BundleUsage:2GB", "operation": "Bundle:2GB"},
+                       "field": "base_monthly_usd", "multiplier": 744}),
+            api_entry("s3", {"driver": "storage_gb", "unit_price_usd": 0.025},
+                      {"kind": "aws", "service": "AmazonS3", "region": "ap-northeast-2",
+                       "match": {"usageType": "APN2-TimedStorage-ByteHrs"}, "starting_range": 0}),
+            api_entry("b1s", {"driver": "fixed", "base_monthly_usd": 9.49},
+                      {"kind": "azure", "filter": "armSkuName eq 'Standard_B1s'",
+                       "match": {"productName": "Virtual Machines BS Series"}, "field": "base_monthly_usd",
+                       "multiplier": 730}),
+        ])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("matches the API"), 3)
+
+    def test_changed_price_reported_then_written(self):
+        cat = [api_entry("ls", {"driver": "fixed", "base_monthly_usd": 13},
+                         {"kind": "aws", "service": "AmazonLightsail", "region": "ap-northeast-2",
+                          "match": {"usageType": "APN2-BundleUsage:2GB", "operation": "Bundle:2GB"},
+                          "field": "base_monthly_usd", "multiplier": 744})]
+        code, out, got = self.run_check(cat)
+        self.assertEqual(code, 1)
+        self.assertIn("13 → API 11.9933", out)
+        self.assertEqual(got["ls"]["pricing"]["base_monthly_usd"], 13)  # check alone changes nothing
+        code, out, got = self.run_check(cat, write=True)
+        self.assertEqual(code, 0)
+        e = got["ls"]
+        self.assertAlmostEqual(e["pricing"]["base_monthly_usd"], 11.99328)
+        self.assertEqual(e["as_of"], "2026-12-10")
+        self.assertEqual(e["price_quote"], "$0.01612 / Hour of 2GB bundle")
+        self.assertEqual(e["source"], "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonLightsail/"
+                                      "20261207220356/ap-northeast-2/index.csv")
+
+    def test_tiers_compared_and_written(self):
+        cat = [api_entry("s3", {"driver": "storage_gb", "unit_price_usd": 0.025},
+                         {"kind": "aws", "service": "AmazonS3", "region": "ap-northeast-2",
+                          "match": {"usageType": "APN2-TimedStorage-ByteHrs"}, "field": "tiers"})]
+        code, out, got = self.run_check(cat, write=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(got["s3"]["pricing"]["tiers"], [{"up_to": 51200.0, "price": 0.025},
+                                                          {"up_to": 512000.0, "price": 0.024},
+                                                          {"up_to": None, "price": 0.023}])
+        self.assertNotIn("unit_price_usd", got["s3"]["pricing"])
+        self.assertIn("first 50 TB | ", got["s3"]["price_quote"])
+
+    def test_unresolved_specs_fail_without_writing(self):
+        cat = [
+            api_entry("many", {"driver": "fixed", "base_monthly_usd": 12},
+                      {"kind": "aws", "service": "AmazonLightsail", "region": "ap-northeast-2",
+                       "match": {"usageType": "APN2-BundleUsage:2GB"}, "field": "base_monthly_usd"}),
+            api_entry("tiered", {"driver": "storage_gb", "unit_price_usd": 0.025},
+                      {"kind": "aws", "service": "AmazonS3", "region": "ap-northeast-2",
+                       "match": {"usageType": "APN2-TimedStorage-ByteHrs"}}),
+            api_entry("none", {"driver": "fixed", "base_monthly_usd": 1},
+                      {"kind": "aws", "service": "AmazonS3", "region": "ap-northeast-2", "match": {"usageType": "nope"}}),
+            api_entry("az", {"driver": "fixed", "base_monthly_usd": 9.49},
+                      {"kind": "azure", "filter": "armSkuName eq 'Standard_B1s'", "field": "base_monthly_usd"}),
+            api_entry("gcp", {"driver": "fixed", "base_monthly_usd": 1}, {"kind": "gcp"}),
+        ]
+        code, out, got = self.run_check(cat, write=True)
+        self.assertEqual(code, 1)
+        self.assertIn("✗ many: 2 rows from 2 SKUs", out)
+        self.assertIn("✗ tiered: tiered price", out)
+        self.assertIn("✗ none: no row matches", out)
+        self.assertIn("✗ az: 2 items from 2 meters", out)
+        self.assertIn("✗ gcp: unknown price_api.kind", out)
+        for cid in got:
+            self.assertEqual(got[cid]["as_of"], "2026-12-09")  # nothing refreshed
+
+    def test_network_failure_is_exit_2(self):
+        def broken(service, region):
+            raise OSError("offline")
+        plan = {"catalog": [api_entry("s3", {"driver": "storage_gb", "unit_price_usd": 0.025},
+                                      {"kind": "aws", "service": "AmazonS3", "region": "ap-northeast-2",
+                                       "match": {"usageType": "x"}})]}
+        code, out = check_prices.run(plan, False, "2026-12-10", aws_opener=broken)
+        self.assertEqual(code, 2)
+        self.assertIn("offline", out[0])
+
+    def test_example_plan_api_entries_resolve_fields(self):
+        plan = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+        specs = [c for c in plan["catalog"] if c.get("price_api")]
+        self.assertTrue(specs)
+        for c in specs:
+            field = c["price_api"].get("field", "unit_price_usd")
+            self.assertIn("tiers" if field == "tiers" else field, c["pricing"], c["id"])
 
 
 class LocaleTest(unittest.TestCase):

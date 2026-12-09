@@ -19,6 +19,7 @@ python3 <skill>/scripts/costlib.py plan.json --check
 
 It lists every price whose `as_of` is older than `freshness.price_max_age_days` (default 30) and an exchange rate older than `freshness.rate_max_age_days` (default 7) or missing its source/date. Fix each before continuing:
 
+- **Entries with `price_api`** (AWS and Azure SKUs): `python3 <skill>/scripts/check_prices.py plan.json --write` re-reads them from the public AWS Price List and Azure Retail Prices APIs and refreshes the price, `price_quote`, `source` and `as_of` in one step. Run it first; it prints old → new for every price that moved. An entry it cannot resolve to one row (`✗`) needs its `price_api` fixed, not a guessed number.
 - **Stale price**: reopen its `source` (the official page/API), and update the price, `price_quote` and `as_of`. If the page moved, find the current official page and update `source` too. Same rules as section 4 — never just bump the date without re-reading the page.
 - **Exchange rate**: `python3 <skill>/scripts/update_rate.py plan.json --write` fetches the official ECB reference rate and writes `usd_to_display`, `as_of`, `source`. For a currency the ECB does not publish, take it from that country's central bank. Leave a rate the user set on purpose (`currency.fixed: true`).
 - Then update `price_as_of` and tell the user what changed (old → new for every price that moved, and the rate). If a change flips the recommendation, say so.
@@ -60,6 +61,7 @@ These outputs drive budget decisions. Prices from memory, blogs, comparison site
   - `source`: the official page/API URL where that number actually appears
   - `as_of`: the date you checked
   - `price_quote`: the price text exactly as the page shows it (e.g. `"t4g.small $0.0208 per Hour"`, `"R2 Standard storage $0.015 / GB-month"`). Put monthly conversions and exchange-rate math in `notes`.
+- **For AWS and Azure, add a `price_api` block** to each catalog entry (format in `references/plan-schema.md`) so the price can be checked by script instead of by reading pages. `python3 <skill>/scripts/check_prices.py --find aws <offer code> <region> "<text>"` (e.g. `--find aws AmazonEC2 ap-northeast-2 "t4g.small"`) or `--find azure "<OData filter>"` lists the rows to match; then `check_prices.py plan.json --write` fills the price and the four fields from the API. Check that the row is the one you meant (OS, tenancy, on-demand), and keep anything the API does not have (free allowances, plan quotas) from the official page.
 - If a page cannot be opened (login, geo-block, client-side rendering) or the number cannot be found, do not fill in an estimate. Tell the user which item is blocked and why, then retry via an alternative SKU, the official API or another official document. If that still fails, get the value from the user and record that in `notes`.
 - Build with `--draft` only when an internal draft is truly needed. The workbook and dashboard titles are then marked "DRAFT · unverified or stale prices", and the reply must say clearly that it is a draft.
 - If subagents are available, research providers in parallel. Pass them the same four-field, official-pages-only rule, and spot-check a few returned `price_quote`s against their `source` yourself.
@@ -106,6 +108,7 @@ If the budget-fit option cannot fit the budget, do not force it. State what woul
 Format: `references/plan-schema.md`; full example: `assets/example-plan.json`. Create `plan.json` in the working folder, then:
 
 ```bash
+python3 <skill>/scripts/check_prices.py plan.json --write          # AWS/Azure entries with price_api, from the price APIs
 python3 <skill>/scripts/costlib.py plan.json --check               # prices and rate verified and current?
 python3 <skill>/scripts/update_rate.py plan.json --write           # only if the display currency is not USD
 python3 <skill>/scripts/costlib.py plan.json                       # markdown summary to check the numbers
