@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The plugin moved to `plugins/cloud-cost-planner/` (manifest, icon, skill, its own README) so `tests/` and `tools/` stay out of what plugin directories receive. The repo-root `marketplace.json` points there; install commands are unchanged.
+
 ## 0.3.0 — 2026-12-09
 
 - Agent clouds are default candidates: model APIs (Anthropic, OpenAI, Gemini, Bedrock, Azure OpenAI, Workers AI), managed agent runtimes (Claude Managed Agents, Bedrock AgentCore, Vertex AI Agent Engine, Foundry Agent Service, Cloudflare Agents, LangSmith Deployment), sandboxes (Anthropic/OpenAI code execution, E2B, Modal, Daytona, Vercel Sandbox, Cloudflare Containers/Sandbox), cloud browsers (Browserbase, Cloudflare Browser Rendering, AgentCore Browser), and agent tools, memory and gateways. `references/providers.md` lists each official pricing page with its billing units and traps.

@@ -14,8 +14,8 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "skills" / "cloud-cost-planner" / "scripts"
-EXAMPLE = ROOT / "skills" / "cloud-cost-planner" / "assets" / "example-plan.json"
+SCRIPTS = ROOT / "plugins" / "cloud-cost-planner" / "skills" / "cloud-cost-planner" / "scripts"
+EXAMPLE = ROOT / "plugins" / "cloud-cost-planner" / "skills" / "cloud-cost-planner" / "assets" / "example-plan.json"
 sys.path.insert(0, str(SCRIPTS))
 
 import costlib as cl  # noqa: E402

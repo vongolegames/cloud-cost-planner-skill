@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow>=10"]
 # ///
-"""Draw the plugin icon (.claude-plugin/icon.png, 1024px square PNG) in code.
+"""Draw the plugin icon (plugins/cloud-cost-planner/.claude-plugin/icon.png, 1024px square PNG) in code.
 
     uv run --script tools/make_icon.py
 
@@ -75,7 +75,7 @@ def main() -> None:
     d.rounded_rectangle([X(left - 0.03), Y(base + 0.012), X(left + 3 * width + 2 * gap + 0.03), Y(base + 0.03)],
                         radius=px(0.009), fill=BG)
 
-    out = Path(__file__).resolve().parents[1] / ".claude-plugin" / "icon.png"
+    out = Path(__file__).resolve().parents[1] / "plugins" / "cloud-cost-planner" / ".claude-plugin" / "icon.png"
     img.resize((SIZE, SIZE), Image.LANCZOS).save(out, optimize=True)
     print(f"saved: {out}")
 

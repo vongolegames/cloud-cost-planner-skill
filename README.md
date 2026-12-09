@@ -19,7 +19,7 @@ Outputs come in English or Korean (`project.locale`), following the language you
 
 Providers covered: AWS, Azure, GCP, Oracle, Cloudflare, Vercel, Netlify, Fly.io, Render, Railway, Supabase, Firebase, Neon, PlanetScale, MongoDB Atlas, Upstash, GitHub, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, NHN Cloud, KT Cloud, Hetzner, DigitalOcean, Vultr, Linode.
 
-Agent clouds covered: Anthropic (Claude API, Managed Agents, code execution, web search), OpenAI, Gemini API, Amazon Bedrock and Bedrock AgentCore, Vertex AI Agent Engine, Azure OpenAI and Foundry Agent Service, Cloudflare (Workers AI, Agents on Durable Objects, Containers/Sandbox, Browser Rendering, AI Gateway), Vercel (Sandbox, AI Gateway), E2B, Modal, Daytona, Browserbase, LangSmith Deployment. Extend the list in [providers.md](skills/cloud-cost-planner/references/providers.md).
+Agent clouds covered: Anthropic (Claude API, Managed Agents, code execution, web search), OpenAI, Gemini API, Amazon Bedrock and Bedrock AgentCore, Vertex AI Agent Engine, Azure OpenAI and Foundry Agent Service, Cloudflare (Workers AI, Agents on Durable Objects, Containers/Sandbox, Browser Rendering, AI Gateway), Vercel (Sandbox, AI Gateway), E2B, Modal, Daytona, Browserbase, LangSmith Deployment. Extend the list in [providers.md](plugins/cloud-cost-planner/skills/cloud-cost-planner/references/providers.md).
 
 ## Official prices are mandatory
 
@@ -41,7 +41,7 @@ Every run starts with `costlib.py plan.json --check`. Prices checked more than 3
 ### Claude Code — skills folder
 
 ```bash
-cp -R skills/cloud-cost-planner ~/.claude/skills/
+cp -R plugins/cloud-cost-planner/skills/cloud-cost-planner ~/.claude/skills/
 ```
 
 ### claude.ai
@@ -67,7 +67,7 @@ It also triggers on requests like "how much will hosting cost", "AWS vs Cloudfla
 
 ## Language and currency
 
-- `project.locale`: `"en"` (default) or `"ko"`. Sheet names, headers, dashboard and warnings follow it. To add a language, add a block to [`scripts/i18n.py`](skills/cloud-cost-planner/scripts/i18n.py).
+- `project.locale`: `"en"` (default) or `"ko"`. Sheet names, headers, dashboard and warnings follow it. To add a language, add a block to [`scripts/i18n.py`](plugins/cloud-cost-planner/skills/cloud-cost-planner/scripts/i18n.py).
 - `project.currency`: display currency (default USD for `en`, KRW for `ko`). A non-USD rate carries `as_of` and `source`; `update_rate.py plan.json --write` fills them from the ECB. Set `"fixed": true` for a rate you chose on purpose, such as a company budget rate.
 
 ## Requirements
@@ -95,13 +95,16 @@ Price research is done by Claude itself, with whatever web search/fetch tools yo
 ## Layout
 
 ```text
-.claude-plugin/          plugin.json, marketplace.json, icon.png
-skills/cloud-cost-planner/
-  SKILL.md               workflow
-  references/            providers, capability taxonomy, usage model, plan.json format
-  scripts/               costlib.py (calculation, checks), i18n.py (output strings), update_rate.py (ECB rate),
+.claude-plugin/marketplace.json     marketplace listing this repo's plugin
+plugins/cloud-cost-planner/         the plugin (the folder submitted to plugin directories)
+  .claude-plugin/        plugin.json, icon.png
+  README.md              plugin overview
+  skills/cloud-cost-planner/
+    SKILL.md             workflow
+    references/          providers, capability taxonomy, usage model, plan.json format
+    scripts/             costlib.py (calculation, checks), i18n.py (output strings), update_rate.py (ECB rate),
                          build_workbook.py (Excel), build_diagrams.py (diagrams, dashboard)
-  assets/example-plan.json   format example (made-up prices, so it builds only with --draft)
+    assets/example-plan.json   format example (made-up prices, so it builds only with --draft)
 tests/                   python3 -m unittest
 tools/package.sh         validate + test + build dist/cloud-cost-planner.skill
 tools/make_icon.py       redraw the plugin icon in code (uv run --script)
