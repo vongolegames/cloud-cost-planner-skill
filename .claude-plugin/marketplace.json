@@ -1,0 +1,14 @@
+{
+  "name": "cloud-cost-planner",
+  "owner": {
+    "name": "vongolegames"
+  },
+  "plugins": [
+    {
+      "name": "cloud-cost-planner",
+      "source": "./",
+      "description": "Cloud cost comparison and setup proposals from official price lists, with Excel and diagram output.",
+      "version": "0.1.0"
+    }
+  ]
+}

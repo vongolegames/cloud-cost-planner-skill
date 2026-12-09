@@ -1,0 +1,146 @@
+{
+  "_comment": "형식 예시. 단가는 모두 설명용 임의 값(verified=false, price_quote 없음)이라 build 스크립트는 --draft로만 돌아간다. 실제 작업에서는 모든 항목을 공식 가격표로 확인해 채운다.",
+  "project": {
+    "name": "예시 — 한일 커뮤니티 앱",
+    "regions": ["KR", "JP"],
+    "stack": "Next.js + NestJS + PostgreSQL, 이미지 업로드",
+    "requirements": ["must: 이미지 업로드·썸네일", "must: 이메일 로그인", "must: 한국·일본 지연 100ms 이하", "nice: 99.9% 가용성"],
+    "budget_monthly_usd": 500,
+    "target_mau": 20000,
+    "currency": {"display": "KRW", "usd_to_display": 1400}
+  },
+  "price_as_of": "2026-12-09",
+  "traffic_profile": {
+    "dau_mau_ratio": 0.25,
+    "req_per_dau": 400,
+    "avg_response_kb": 15,
+    "static_kb_per_dau": 8000,
+    "peak_factor": 4,
+    "storage_mb_per_mau": 50,
+    "db_mb_per_mau": 3,
+    "rps_per_instance": 250,
+    "team_seats": 4
+  },
+  "traffic_profile_notes": {
+    "req_per_dau": "업종 기본값(커뮤니티·SNS)",
+    "static_kb_per_dau": "업종 기본값 — 이미지 위주",
+    "rps_per_instance": "NestJS 2 vCPU 보수적 추정, 부하 테스트 필요"
+  },
+  "catalog": [
+    {"id": "cf-free", "provider": "Cloudflare", "capability": "cdn", "service": "Free 플랜 (DNS+CDN)", "region": "global",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 0, "unit": "플랜"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "cf-pro", "provider": "Cloudflare", "capability": "cdn", "service": "Pro 플랜 (DNS+CDN+WAF)", "region": "global",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 25, "unit": "플랜"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "cf-r2", "provider": "Cloudflare", "capability": "storage", "service": "R2 Standard", "region": "APAC",
+     "pricing": {"driver": "storage_gb", "unit_price_usd": 0.015, "unit": "GB-월", "free_units": 10}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값. egress 무료"},
+    {"id": "fly-shared-2x-nrt", "provider": "Fly.io", "capability": "compute", "service": "shared-cpu-2x 2GB (도쿄)", "region": "nrt",
+     "pricing": {"driver": "instances", "unit_price_usd": 12, "unit": "대·월", "rps_per_instance": 150}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "fly-egress", "provider": "Fly.io", "capability": "egress", "service": "아시아 egress", "region": "nrt",
+     "pricing": {"driver": "egress_gb", "unit_price_usd": 0.04, "unit": "GB"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "supa-pro", "provider": "Supabase", "capability": "baas", "service": "Pro 플랜 (Postgres+Auth)", "region": "ap-northeast-2",
+     "pricing": {"driver": "mau", "base_monthly_usd": 25, "unit_price_usd": 0.00325, "unit": "MAU", "free_units": 100000}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값. 컴퓨트 애드온 별도"},
+    {"id": "supa-compute-small", "provider": "Supabase", "capability": "db", "service": "컴퓨트 Small", "region": "ap-northeast-2",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 15, "unit": "인스턴스"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "supa-compute-large", "provider": "Supabase", "capability": "db", "service": "컴퓨트 Large", "region": "ap-northeast-2",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 110, "unit": "인스턴스"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "supa-db-size", "provider": "Supabase", "capability": "db", "service": "DB 디스크", "region": "ap-northeast-2",
+     "pricing": {"driver": "db_gb", "unit_price_usd": 0.125, "unit": "GB-월", "free_units": 8}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "gh-team", "provider": "GitHub", "capability": "ci_cd", "service": "Team 좌석", "region": "global",
+     "pricing": {"driver": "seats", "unit_price_usd": 4, "unit": "좌석"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값. Actions 분 포함량 내 사용 가정"},
+    {"id": "aws-ec2-medium-seoul", "provider": "AWS", "capability": "compute", "service": "EC2 t4g.medium (서울)", "region": "ap-northeast-2",
+     "pricing": {"driver": "instances", "unit_price_usd": 30, "unit": "대·월", "rps_per_instance": 250}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값. 온디맨드"},
+    {"id": "aws-fargate-1vcpu-seoul", "provider": "AWS", "capability": "container", "service": "ECS Fargate 1vCPU/2GB", "region": "ap-northeast-2",
+     "pricing": {"driver": "instances", "unit_price_usd": 40, "unit": "태스크·월", "rps_per_instance": 200}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "aws-alb-seoul", "provider": "AWS", "capability": "lb", "service": "Application Load Balancer", "region": "ap-northeast-2",
+     "pricing": {"driver": "requests_m", "base_monthly_usd": 18, "unit_price_usd": 0.3, "unit": "백만 요청(LCU 근사)"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "aws-nat-seoul", "provider": "AWS", "capability": "network", "service": "NAT Gateway", "region": "ap-northeast-2",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 35, "unit": "게이트웨이"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값. 처리 GB 별도"},
+    {"id": "aws-rds-small-seoul", "provider": "AWS", "capability": "db", "service": "RDS PostgreSQL db.t4g.small", "region": "ap-northeast-2",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 32, "unit": "인스턴스"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값. 단일 AZ"},
+    {"id": "aws-rds-large-seoul", "provider": "AWS", "capability": "db", "service": "RDS PostgreSQL db.r6g.large", "region": "ap-northeast-2",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 190, "unit": "인스턴스"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "aws-rds-storage-seoul", "provider": "AWS", "capability": "db", "service": "RDS gp3 스토리지", "region": "ap-northeast-2",
+     "pricing": {"driver": "db_gb", "unit_price_usd": 0.131, "unit": "GB-월", "min_monthly_usd": 2.62}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값. 최소 20GB"},
+    {"id": "aws-redis-seoul", "provider": "AWS", "capability": "cache", "service": "ElastiCache t4g.small", "region": "ap-northeast-2",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 28, "unit": "노드"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "aws-s3-seoul", "provider": "AWS", "capability": "storage", "service": "S3 Standard", "region": "ap-northeast-2",
+     "pricing": {"driver": "storage_gb", "unit_price_usd": 0.025, "unit": "GB-월"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "aws-cloudfront", "provider": "AWS", "capability": "cdn", "service": "CloudFront (아시아)", "region": "global",
+     "pricing": {"driver": "cdn_gb", "unit": "GB", "free_units": 1024, "tiers": [{"up_to": 10240, "price": 0.12}, {"up_to": 51200, "price": 0.1}, {"up_to": null, "price": 0.08}]}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "aws-egress-seoul", "provider": "AWS", "capability": "egress", "service": "인터넷 전송 (서울)", "region": "ap-northeast-2",
+     "pricing": {"driver": "egress_gb", "unit": "GB", "free_units": 100, "tiers": [{"up_to": 10240, "price": 0.126}, {"up_to": null, "price": 0.122}]}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "aws-cloudwatch", "provider": "AWS", "capability": "monitoring", "service": "CloudWatch 로그·지표", "region": "ap-northeast-2",
+     "pricing": {"driver": "requests_m", "base_monthly_usd": 10, "unit_price_usd": 0.05, "unit": "백만 요청 로그 근사"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값"},
+    {"id": "aws-support-dev", "provider": "AWS", "capability": "support", "service": "Developer 지원", "region": "global",
+     "pricing": {"driver": "fixed", "base_monthly_usd": 29, "unit": "플랜"}, "verified": false, "as_of": "2026-12-09", "notes": "예시 값. 실제는 사용액 % 또는 최저액"}
+  ],
+  "configs": [
+    {
+      "id": "lowest", "label": "최저 비용", "topology": "멀티 클라우드",
+      "summary": "Supabase + Fly 도쿄 + Cloudflare 무료. 운영 부담은 크다",
+      "rationale": "BaaS로 DB·인증을 묶고, 이미지 전송은 egress 무료인 R2 + Cloudflare CDN으로 뺀다. 앱은 도쿄 소형 VM.",
+      "items": [
+        {"catalog_id": "cf-free", "role": "DNS·CDN"},
+        {"catalog_id": "fly-shared-2x-nrt", "role": "NestJS API", "min_units": 1, "max_units": 20},
+        {"catalog_id": "fly-egress", "role": "API 응답 전송"},
+        {"catalog_id": "supa-pro", "role": "Postgres·Auth"},
+        {"catalog_id": "supa-compute-small", "role": "DB 컴퓨트", "upgrades": [{"from_mau": 100000, "catalog_id": "supa-compute-large"}]},
+        {"catalog_id": "supa-db-size", "role": "DB 디스크"},
+        {"catalog_id": "cf-r2", "role": "이미지 원본"},
+        {"catalog_id": "gh-team", "role": "코드·CI"}
+      ]
+    },
+    {
+      "id": "budget", "label": "예산 적정", "topology": "멀티 클라우드",
+      "summary": "AWS 서울 EC2·RDS + Cloudflare Pro 앞단 + R2",
+      "rationale": "앱·DB는 서울 리전으로 지연을 줄이고, 이미지 전송은 R2+Cloudflare로 빼서 AWS egress를 API 응답만으로 줄인다.",
+      "items": [
+        {"catalog_id": "cf-pro", "role": "DNS·CDN·WAF"},
+        {"catalog_id": "aws-ec2-medium-seoul", "role": "NestJS API", "min_units": 2, "max_units": 30},
+        {"catalog_id": "aws-egress-seoul", "role": "API 응답 전송"},
+        {"catalog_id": "aws-rds-small-seoul", "role": "PostgreSQL", "upgrades": [{"from_mau": 100000, "catalog_id": "aws-rds-large-seoul"}]},
+        {"catalog_id": "aws-rds-storage-seoul", "role": "DB 스토리지"},
+        {"catalog_id": "cf-r2", "role": "이미지 원본"},
+        {"catalog_id": "aws-cloudwatch", "role": "로그·지표"},
+        {"catalog_id": "gh-team", "role": "코드·CI"}
+      ]
+    },
+    {
+      "id": "performance", "label": "최고 성능", "topology": "단일 클라우드",
+      "summary": "AWS 서울 멀티 AZ: Fargate·RDS 멀티 AZ·Redis·CloudFront",
+      "rationale": "모든 계층을 서울 리전 멀티 AZ로 두고 CloudFront로 한일 엣지 캐시. 관리형 서비스로 운영 부담 최소화.",
+      "items": [
+        {"catalog_id": "aws-cloudfront", "role": "CDN"},
+        {"catalog_id": "aws-alb-seoul", "role": "로드밸런서"},
+        {"catalog_id": "aws-fargate-1vcpu-seoul", "role": "NestJS API", "min_units": 2, "qty_multiplier": 1, "max_units": 60},
+        {"catalog_id": "aws-nat-seoul", "role": "NAT (AZ별)", "qty": 2},
+        {"catalog_id": "aws-egress-seoul", "role": "API 응답 전송"},
+        {"catalog_id": "aws-rds-large-seoul", "role": "PostgreSQL 멀티 AZ", "qty": 2},
+        {"catalog_id": "aws-rds-storage-seoul", "role": "DB 스토리지", "qty_multiplier": 2},
+        {"catalog_id": "aws-redis-seoul", "role": "세션·캐시", "qty": 2},
+        {"catalog_id": "aws-s3-seoul", "role": "이미지 원본"},
+        {"catalog_id": "aws-cloudwatch", "role": "로그·지표"},
+        {"catalog_id": "aws-support-dev", "role": "지원"},
+        {"catalog_id": "gh-team", "role": "코드·CI"}
+      ]
+    }
+  ],
+  "decision": {
+    "topology": "멀티 클라우드 (AWS + Cloudflare) 권장",
+    "rationale": "이미지 전송량이 API 전송의 20배 이상이라 egress 무료 스토리지/CDN을 앞에 두는 효과가 크다. 대신 공급자는 2곳으로 제한한다.",
+    "recommended_config": "budget",
+    "recommendation": "MAU 2만에서 예산 안에 들어오고 서울 리전 지연과 이중화를 확보한다."
+  },
+  "phases": [
+    {"id": "mvp", "label": "MVP", "kind": "mvp", "config": "lowest", "mau": 3000, "months": 6,
+     "one_time": [{"label": "초기 인프라 셋업 인력", "usd": 1500}], "notes": "무료 제공량 안에서 대부분 해결"},
+    {"id": "migrate", "label": "온프레미스 이관", "kind": "migration", "config": "budget", "mau": 20000, "months": 12,
+     "onprem_monthly_usd": 900,
+     "one_time": [{"label": "데이터 전송·검증", "usd": 400}, {"label": "병행 운영 1개월", "usd": 900}, {"label": "배포 파이프라인 재구성 인력", "usd": 3000}],
+     "notes": "온프레미스: 서버 3대 감가상각+상면+회선 (예시 값)"},
+    {"id": "scale", "label": "고도화", "kind": "scale", "config": "performance", "mau": 200000, "months": 12,
+     "one_time": [{"label": "멀티 AZ 전환·부하 테스트", "usd": 5000}], "notes": "Redis·멀티 AZ 추가"}
+  ],
+  "scale_tiers": [1000, 10000, 100000, 1000000],
+  "caveats": ["이 파일의 단가는 형식 예시용 임의 값이다.", "세금·약정 할인·환율 변동 미반영."]
+}
