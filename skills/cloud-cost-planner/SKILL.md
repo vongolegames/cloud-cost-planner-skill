@@ -1,6 +1,6 @@
 ---
 name: cloud-cost-planner
-description: Takes a project's service region, requirements, stack and budget, researches capability–price pairs across clouds (AWS, Azure, GCP, GitHub, Cloudflare, Supabase, Vercel, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, Oracle, Hetzner and more) from official price lists, decides single vs multi-cloud, and proposes lowest-cost, best-performance and budget-fit setups with their cost structure. Computes how cost changes across phases (MVP, on-prem → cloud migration, scale-up) and how it grows with DAU/MAU, and outputs an Excel workbook and architecture diagrams. Use it for requests like "compare cloud costs", "infrastructure estimate", "AWS vs Cloudflare", "how much will hosting cost", "which cloud should we use", "multi-cloud setup", "migration cost", "what happens to cost as MAU grows", "plan our infra budget", or "클라우드 비용 비교", "서버비 얼마나 나와", "인프라 견적", "クラウド費用 比較" — even when no provider is named.
+description: Takes a project's service region, requirements, stack and budget, researches capability–price pairs across clouds (AWS, Azure, GCP, GitHub, Cloudflare, Supabase, Vercel, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, Oracle, Hetzner and more) and agent clouds (model APIs from Anthropic, OpenAI, Google, Bedrock and Azure; managed agent runtimes; code sandboxes such as E2B, Modal, Daytona; cloud browsers) from official price lists, decides single vs multi-cloud, and proposes lowest-cost, best-performance and budget-fit setups with their cost structure. Computes how cost changes across phases (MVP, on-prem → cloud migration, scale-up) and how it grows with DAU/MAU, and outputs an Excel workbook and architecture diagrams. Use it for requests like "compare cloud costs", "infrastructure estimate", "AWS vs Cloudflare", "how much will hosting cost", "which cloud should we use", "multi-cloud setup", "migration cost", "what happens to cost as MAU grows", "plan our infra budget", "how much will our AI agent cost to run", "LLM token cost per user", or "클라우드 비용 비교", "서버비 얼마나 나와", "인프라 견적", "에이전트 운영비", "LLM 토큰 비용", "クラウド費用 比較" — even when no provider is named.
 ---
 
 # Cloud Cost Planner
@@ -44,9 +44,11 @@ Ask everything in one go. For anything left unanswered, use a sensible default a
 
 Break requirements into capabilities that have a billing unit. Capability keys and common billing traps are in `references/capability-taxonomy.md`. Example: "image upload" → `storage` (GB-month) + `cdn` (GB transferred) + maybe `serverless` (resizing). Easy to miss: NAT and load balancers (`network`, `lb`), backups, logs and monitoring, CI minutes, support plans, domains and certificates.
 
+**AI agents and LLM features** are capabilities like any other: `ai` (model tokens), `agent_runtime` (managed agent hosting), `sandbox` (code execution), `browser` (cloud browsers), `agent_tools` (web search and other per-call tools), `vector` (memory and retrieval), `ai_gateway`. Treat an agent product as part of the stack whenever the project runs agents or calls a model API, even if the user only asked about servers: tokens are often the largest line once usage grows.
+
 ## 3. Pick candidate providers
 
-Filter by region and regulation first using `references/providers.md` (e.g. mainland China needs an ICP filing, so Tencent/Alibaba mainland regions are effectively required; Korean public sector needs CSAP-certified providers). Then keep 2–4 candidates per capability. Always include providers the user mentioned.
+Filter by region and regulation first using `references/providers.md` (e.g. mainland China needs an ICP filing, so Tencent/Alibaba mainland regions are effectively required; Korean public sector needs CSAP-certified providers). Then keep 2–4 candidates per capability. Always include providers the user mentioned. For agent capabilities, the default candidates are in the "Agent clouds" section of `references/providers.md`: compare at least two model providers (including the same model through a hyperscaler, e.g. Claude on Bedrock or Vertex AI, when the rest of the stack lives there) and at least two sandbox or runtime options.
 
 ## 4. Capability–price pairs — official price lists only
 
@@ -71,6 +73,8 @@ Use regional prices (Seoul `ap-northeast-2` costs more than N. Virginia). Check 
 Derive requests, transfer, storage and peak RPS from a single MAU figure. Formulas and industry defaults are in `references/usage-model.md`. Put values in `traffic_profile` and one line of justification per value in `traffic_profile_notes`. Measured numbers from the user (current traffic, average response size) override defaults.
 
 For services that **hold large per-session state in memory** — collaborative editing, drawing engines, game rooms — peak concurrent sessions, not RPS, decide server size. Model them with `concurrent_ratio` and `size_by` (see "Services sized by memory per session" in `references/usage-model.md`). If there is a current server, read its real specs and memory use (read-only, e.g. over SSH) and use them as the baseline.
+
+For **AI agents**, model runs, tokens per run, cache hit share, sandbox and browser minutes per run with the `agent_*` keys (see "AI agents" in `references/usage-model.md`). Ask for a real trace or the API's usage numbers if the agent exists; token counts are the most uncertain input, so show the cost at the low and high end of the estimate when they are guessed.
 
 ## 6. Three options and the single/multi decision
 

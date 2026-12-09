@@ -84,6 +84,83 @@ class DeriveTest(unittest.TestCase):
         self.assertAlmostEqual(u["concurrent"], 5.0)
 
 
+AGENT_PROFILE = {"agent_runs_per_dau": 2, "agent_runs_fixed_month": 1000, "agent_in_ktok_per_run": 50,
+                 "agent_out_ktok_per_run": 2, "agent_cache_hit_ratio": 0.6, "agent_sandbox_min_per_run": 3,
+                 "agent_sandbox_vcpu": 2, "agent_sandbox_mem_gb": 4, "agent_browser_min_per_run": 6,
+                 "agent_tool_calls_per_run": 4}
+
+
+def agent_plan() -> dict:
+    plan = copy.deepcopy(BASE_PLAN)
+    plan["traffic_profile"].update(AGENT_PROFILE)
+    plan["catalog"] += [
+        _item("m-in", "ai", {"driver": "llm_in_mtok", "unit_price_usd": 3}),
+        _item("m-cache", "ai", {"driver": "llm_cached_mtok", "unit_price_usd": 0.3}),
+        _item("m-out", "ai", {"driver": "llm_out_mtok", "unit_price_usd": 15}),
+        _item("sb-cpu", "sandbox", {"driver": "sandbox_vcpu_h", "unit_price_usd": 0.05}),
+        _item("sb-mem", "sandbox", {"driver": "sandbox_gb_h", "unit_price_usd": 0.01}),
+        _item("br", "browser", {"driver": "browser_hours", "unit_price_usd": 0.1, "free_units": 100}),
+        _item("search", "agent_tools", {"driver": "tool_calls_k", "unit_price_usd": 10}),
+    ]
+    plan["configs"].append({"id": "ag", "label": "Agents", "items": [
+        {"catalog_id": c} for c in ("m-in", "m-cache", "m-out", "sb-cpu", "sb-mem", "br", "search")]})
+    return plan
+
+
+class AgentTest(unittest.TestCase):
+    def test_no_agents_by_default(self):
+        u = cl.derive(1000, load(BASE_PLAN)["traffic_profile"])
+        self.assertFalse(cl.has_agents(load(BASE_PLAN)["traffic_profile"]))
+        self.assertTrue(all(u[k] == 0 for k in cl.AGENT_DRIVERS))
+
+    def test_agent_usage_from_mau(self):
+        u = cl.derive(1000, load(agent_plan())["traffic_profile"])
+        runs = 500 * 2 * 30 + 1000                                   # 31,000
+        self.assertAlmostEqual(u["agent_runs"], runs)
+        self.assertAlmostEqual(u["llm_in_mtok"], runs * 50 * 0.4 / 1000)
+        self.assertAlmostEqual(u["llm_cached_mtok"], runs * 50 * 0.6 / 1000)
+        self.assertAlmostEqual(u["llm_out_mtok"], runs * 2 / 1000)
+        self.assertAlmostEqual(u["sandbox_hours"], runs * 3 / 60)
+        self.assertAlmostEqual(u["sandbox_vcpu_h"], runs * 3 / 60 * 2)
+        self.assertAlmostEqual(u["sandbox_gb_h"], runs * 3 / 60 * 4)
+        self.assertAlmostEqual(u["browser_hours"], runs * 6 / 60)
+        self.assertAlmostEqual(u["tool_calls_k"], runs * 4 / 1000)
+
+    def test_agent_costs(self):
+        plan = load(agent_plan())
+        lines = {l["catalog_id"]: l["monthly_usd"] for l in cl.config_cost(plan, "ag", 1000)["lines"]}
+        runs = 31000
+        self.assertAlmostEqual(lines["m-in"], runs * 50 * 0.4 / 1000 * 3)
+        self.assertAlmostEqual(lines["m-cache"], runs * 50 * 0.6 / 1000 * 0.3)
+        self.assertAlmostEqual(lines["m-out"], runs * 2 / 1000 * 15)
+        self.assertAlmostEqual(lines["br"], (runs * 6 / 60 - 100) * 0.1)
+        self.assertAlmostEqual(lines["search"], runs * 4 / 1000 * 10)
+
+    def test_agent_capabilities_are_drawn_in_tiers(self):
+        self.assertIn("sandbox", build_diagrams.APP)
+        self.assertIn("agent_runtime", build_diagrams.APP)
+        self.assertIn("agent_tools", build_diagrams.DATA)
+
+    @unittest.skipUnless(HAS_OPENPYXL, "no openpyxl")
+    def test_workbook_shows_agent_rows_only_when_used(self):
+        import build_workbook
+        from openpyxl import load_workbook
+
+        def texts(plan):
+            with tempfile.TemporaryDirectory() as d:
+                src, out = Path(d) / "p.json", Path(d) / "x.xlsx"
+                src.write_text(json.dumps(plan), encoding="utf-8")
+                build_workbook.build(str(src), str(out), draft=True)
+                wb = load_workbook(out)
+                return {str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None}
+
+        self.assertNotIn("Agent runs", texts(BASE_PLAN))
+        self.assertNotIn("Agent runs per DAU per day", texts(BASE_PLAN))
+        with_agents = texts(agent_plan())
+        self.assertIn("Agent runs", with_agents)
+        self.assertIn("Agent runs per DAU per day", with_agents)
+
+
 class PricingTest(unittest.TestCase):
     def setUp(self):
         self.plan = load(BASE_PLAN)

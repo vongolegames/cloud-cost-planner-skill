@@ -23,9 +23,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import costlib as cl  # noqa: E402
 from i18n import T  # noqa: E402
 
-EDGE = ["dns", "cdn", "waf", "edge", "lb"]
-APP = ["compute", "container", "serverless", "api_gateway", "baas"]
-DATA = ["db", "cache", "storage", "queue", "search", "auth", "ai", "email", "realtime", "backup"]
+EDGE = ["dns", "cdn", "waf", "edge", "lb", "ai_gateway"]
+APP = ["compute", "container", "serverless", "api_gateway", "baas", "agent_runtime", "sandbox", "browser"]
+DATA = ["db", "cache", "storage", "queue", "search", "auth", "ai", "agent_tools", "vector", "email", "realtime",
+        "backup"]
 OPS = ["ci_cd", "monitoring", "registry", "network", "egress", "support", "ops", "migration"]
 
 PALETTE = ["#2E6BD9", "#E07B39", "#2A9D8F", "#8E5BD0", "#D1495B", "#6C8EAD", "#B59A2D", "#3D405B",

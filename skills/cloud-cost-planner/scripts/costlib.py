@@ -34,12 +34,28 @@ DEFAULT_PROFILE = {
     "team_seats": 3,            # people on seat-billed services (GitHub etc.)
     "concurrent_ratio": 0.0,    # peak concurrent memory-holding sessions (editors, game rooms) / DAU
     "days_per_month": 30,
+    # AI agents: all zero = no agent workload. One "run" is one agent task from prompt to answer.
+    "agent_runs_per_dau": 0,          # agent runs per active user per day
+    "agent_runs_fixed_month": 0,      # scheduled/background runs per month, independent of users
+    "agent_in_ktok_per_run": 0,       # input tokens per run, thousands, summed over every model call in the run
+    "agent_out_ktok_per_run": 0,      # output tokens per run, thousands (incl. reasoning tokens if billed)
+    "agent_cache_hit_ratio": 0.0,     # share of input tokens served from the prompt cache
+    "agent_sandbox_min_per_run": 0,   # code-execution sandbox time per run, minutes (billed while alive)
+    "agent_sandbox_vcpu": 1,          # sandbox size
+    "agent_sandbox_mem_gb": 2,
+    "agent_browser_min_per_run": 0,   # cloud browser session time per run, minutes
+    "agent_tool_calls_per_run": 0,    # separately billed tool calls per run (web search etc.)
 }
+
+AGENT_KEYS = [k for k in DEFAULT_PROFILE if k.startswith("agent_")]
 
 DRIVERS = [
     "fixed", "mau", "dau", "requests_m", "egress_gb", "cdn_gb", "storage_gb",
     "db_gb", "fn_gb_s", "seats", "instances", "concurrent",
+    "agent_runs", "llm_in_mtok", "llm_cached_mtok", "llm_out_mtok",
+    "sandbox_hours", "sandbox_vcpu_h", "sandbox_gb_h", "browser_hours", "tool_calls_k",
 ]
+AGENT_DRIVERS = DRIVERS[DRIVERS.index("agent_runs"):]
 
 # How old a check may be before it must be redone; plan["freshness"] overrides these.
 DEFAULT_FRESHNESS = {"price_max_age_days": 30, "rate_max_age_days": 7}
@@ -114,6 +130,10 @@ def derive(mau: float, profile: dict) -> dict:
     dpm = p["days_per_month"]
     dau = mau * p["dau_mau_ratio"]
     req_month = dau * p["req_per_dau"] * dpm
+    runs = dau * p["agent_runs_per_dau"] * dpm + p["agent_runs_fixed_month"]
+    in_mtok = runs * p["agent_in_ktok_per_run"] / 1000
+    hit = min(max(p["agent_cache_hit_ratio"], 0.0), 1.0)
+    sandbox_h = runs * p["agent_sandbox_min_per_run"] / 60
     return {
         "mau": mau,
         "dau": dau,
@@ -126,7 +146,20 @@ def derive(mau: float, profile: dict) -> dict:
         "fn_gb_s": req_month * p["fn_ms_per_req"] / 1000 * p["fn_mem_gb"],
         "seats": p["team_seats"],
         "concurrent": dau * p["concurrent_ratio"],
+        "agent_runs": runs,
+        "llm_in_mtok": in_mtok * (1 - hit),
+        "llm_cached_mtok": in_mtok * hit,
+        "llm_out_mtok": runs * p["agent_out_ktok_per_run"] / 1000,
+        "sandbox_hours": sandbox_h,
+        "sandbox_vcpu_h": sandbox_h * p["agent_sandbox_vcpu"],
+        "sandbox_gb_h": sandbox_h * p["agent_sandbox_mem_gb"],
+        "browser_hours": runs * p["agent_browser_min_per_run"] / 60,
+        "tool_calls_k": runs * p["agent_tool_calls_per_run"] / 1000,
     }
+
+
+def has_agents(profile: dict) -> bool:
+    return bool(profile.get("agent_runs_per_dau") or profile.get("agent_runs_fixed_month"))
 
 
 def _tiered(units: float, tiers: list[dict]) -> float:

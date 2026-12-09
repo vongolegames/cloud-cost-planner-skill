@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-12-09
+
+- Agent clouds are default candidates: model APIs (Anthropic, OpenAI, Gemini, Bedrock, Azure OpenAI, Workers AI), managed agent runtimes (Claude Managed Agents, Bedrock AgentCore, Vertex AI Agent Engine, Foundry Agent Service, Cloudflare Agents, LangSmith Deployment), sandboxes (Anthropic/OpenAI code execution, E2B, Modal, Daytona, Vercel Sandbox, Cloudflare Containers/Sandbox), cloud browsers (Browserbase, Cloudflare Browser Rendering, AgentCore Browser), and agent tools, memory and gateways. `references/providers.md` lists each official pricing page with its billing units and traps.
+- Agent usage model: `agent_*` profile keys (runs per DAU, scheduled runs, tokens per run, prompt-cache hit share, sandbox and browser minutes, billed tool calls) and drivers `agent_runs`, `llm_in_mtok`, `llm_cached_mtok`, `llm_out_mtok`, `sandbox_hours`, `sandbox_vcpu_h`, `sandbox_gb_h`, `browser_hours`, `tool_calls_k`. All zero by default, so existing plans are unchanged.
+- New capabilities `agent_runtime`, `sandbox`, `browser`, `agent_tools`, `vector`, `ai_gateway`, placed in the diagram tiers.
+- Workbook shows agent assumptions and usage columns only when the plan has agents.
+- README: "Network access and data" section listing the two outside requests the scripts make.
+- Plugin author and marketplace owner: vongolegames.
+
 ## 0.2.0 — 2026-12-09
 
 - Skill instructions (`SKILL.md`, `references/`) rewritten in English. The description keeps Korean and Japanese trigger phrases.

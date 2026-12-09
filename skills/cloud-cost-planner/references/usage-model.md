@@ -17,6 +17,14 @@
 | seats | team_seats |
 | concurrent | DAU × concurrent_ratio (heavy sessions open at the same time at peak: open documents, drawing canvases, game rooms) |
 | fixed | qty (default 1) |
+| agent_runs | DAU × agent_runs_per_dau × 30 + agent_runs_fixed_month |
+| llm_in_mtok | agent_runs × agent_in_ktok_per_run × (1 − agent_cache_hit_ratio) ÷ 1000 |
+| llm_cached_mtok | agent_runs × agent_in_ktok_per_run × agent_cache_hit_ratio ÷ 1000 |
+| llm_out_mtok | agent_runs × agent_out_ktok_per_run ÷ 1000 |
+| sandbox_hours | agent_runs × agent_sandbox_min_per_run ÷ 60 |
+| sandbox_vcpu_h / sandbox_gb_h | sandbox_hours × agent_sandbox_vcpu / agent_sandbox_mem_gb |
+| browser_hours | agent_runs × agent_browser_min_per_run ÷ 60 |
+| tool_calls_k | agent_runs × agent_tool_calls_per_run ÷ 1000 |
 
 `egress_gb` is API responses; `cdn_gb` is static assets such as images and bundles. They are split because whether a CDN sits in front decides the provider, and the price gap is large.
 
@@ -63,3 +71,25 @@ A single stateful process does not scale out, so model only vertical scaling wit
 - Cost multiple ≪ user multiple: fixed-cost heavy (plan base fees, always-on instances). Looks expensive early, gets better with size.
 - Cost multiple ≈ user multiple: request- and transfer-priced (serverless, egress). Levers are price negotiation, caching and CDN.
 - Cost multiple > user multiple: tiered prices rise or SKUs grow in steps. Point out where the steps are.
+
+## AI agents
+
+Agent cost grows with runs, not requests: one run can make 5–50 model calls, start a sandbox and drive a browser. Leave the `agent_*` keys at 0 for services without agents; the workbook then hides them.
+
+1. **Runs.** `agent_runs_per_dau` for user-triggered tasks, `agent_runs_fixed_month` for scheduled or background ones (nightly reports, monitors) that do not grow with users.
+2. **Tokens per run.** Count every model call in the run: each turn re-sends the system prompt, tool definitions and the conversation so far, so input grows roughly with turns². Measure from a real trace when one exists (the API returns usage per call). Without one, turns × average context is the estimate; write the working in `traffic_profile_notes`.
+3. **Cache.** `agent_cache_hit_ratio` is the share of input read from the prompt cache. Agents with a stable system prompt and tools commonly reach 0.5–0.9 when caching is turned on; 0 if it is not. Cache writes cost more than plain input on some providers: price the write share into the `llm_in_mtok` entry when it matters.
+4. **One catalog entry per price.** A model is three entries — input, cached input, output — with drivers `llm_in_mtok`, `llm_cached_mtok`, `llm_out_mtok` and `unit_price_usd` per million tokens. Batch or flex pricing is a separate SKU.
+5. **Sandboxes and browsers usually bill while alive, not while code runs.** Set `agent_sandbox_min_per_run` to the time the sandbox stays up, including waiting for the model, then check the provider's rule: some bill memory while idle but CPU only when active (AgentCore, Vercel Sandbox), some skip idle time between turns (Claude Managed Agents, Vertex AI Agent Engine), some have a minimum per session (5 minutes on Anthropic and OpenAI code execution). Per-second vCPU + memory pricing → two entries on `sandbox_vcpu_h` and `sandbox_gb_h`; per-session-hour pricing → one on `sandbox_hours`. Where only memory is billed during idle time, scale the vCPU entry with `qty_multiplier` (active share) and say so in `notes`.
+6. **Managed runtimes** (AgentCore Runtime, Vertex AI Agent Engine, Azure AI Foundry Agent Service, Claude Managed Agents) bill the hosting on top of model tokens. Model the runtime on the sandbox drivers or `agent_runs`, and the tokens under `ai`.
+7. **Concurrency.** Long-running agent sessions that hold a container use `concurrent` with `size_by`, like editors and game rooms.
+
+Starting values when there are no traces (weak evidence — note "industry default"):
+
+| Agent type | Runs/DAU/day | Input K tok/run | Output K tok/run | Cache hit | Sandbox min/run | Browser min/run | Tool calls/run |
+|---|---|---|---|---|---|---|---|
+| Chat assistant with tools | 5 | 15 | 1 | 0.6 | 0 | 0 | 0.5 |
+| Research agent (web search) | 1 | 150 | 5 | 0.5 | 0 | 0 | 10 |
+| Coding agent (sandbox) | 3 | 400 | 15 | 0.8 | 10 | 0 | 0 |
+| Browser automation agent | 1 | 200 | 4 | 0.6 | 0 | 5 | 0 |
+| Background/scheduled agent | 0 (use fixed) | 50 | 3 | 0.7 | 2 | 0 | 2 |

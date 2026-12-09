@@ -436,17 +436,21 @@ def sheet_assumptions(wb, x: Ctx):
     ws["A1"].font = Font(bold=True, size=13)
     header(ws, 3, [t("h_assumption"), t("h_value"), t("h_basis")])
     notes = plan.get("traffic_profile_notes", {})
-    for i, (k, v) in enumerate(plan["traffic_profile"].items()):
+    agents = cl.has_agents(plan["traffic_profile"])
+    profile = {k: v for k, v in plan["traffic_profile"].items() if agents or k not in cl.AGENT_KEYS}
+    for i, (k, v) in enumerate(profile.items()):
         label = t(f"p_{k}") if f"p_{k}" in STRINGS["en"] else k
         ws.cell(row=4 + i, column=1, value=label)
         ws.cell(row=4 + i, column=2, value=v)
         ws.cell(row=4 + i, column=3, value=notes.get(k, ""))
-    end = 3 + len(plan["traffic_profile"])
+    end = 3 + len(profile)
     boxed(ws, 3, end, 1, 3)
 
     r = end + 2
     ws.cell(row=r, column=1, value=t("as_derived")).font = Font(bold=True)
     keys = ["dau", "requests_m", "egress_gb", "cdn_gb", "storage_gb", "db_gb", "peak_rps", "concurrent", "fn_gb_s"]
+    if agents:
+        keys += cl.AGENT_DRIVERS
     header(ws, r + 1, ["MAU"] + [t(f"u_{k}") for k in keys])
     tiers = plan.get("scale_tiers") or [1_000, 10_000, 100_000, 1_000_000]
     for i, m in enumerate(tiers):

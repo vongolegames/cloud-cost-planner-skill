@@ -1,10 +1,10 @@
 # cloud-cost-planner
 
-A Claude skill that takes a project's service region, requirements, stack and budget, researches **capability–price pairs from official price lists only**, decides single vs multi-cloud, and proposes three setups — lowest cost, best performance, budget fit — with their cost structure. It also shows how cost changes by project phase and by MAU, as an Excel workbook, Mermaid architecture diagrams and an HTML dashboard.
+A Claude skill that takes a project's service region, requirements, stack and budget, researches **capability–price pairs from official price lists only** — including agent clouds (model APIs, managed agent runtimes, code sandboxes, cloud browsers) — decides single vs multi-cloud, and proposes three setups — lowest cost, best performance, budget fit — with their cost structure. It also shows how cost changes by project phase and by MAU, as an Excel workbook, Mermaid architecture diagrams and an HTML dashboard.
 
 Outputs come in English or Korean (`project.locale`), following the language you ask in.
 
-> 한국어: 서비스 지역·요구 사항·스택·예산을 받아 공식 가격표로 클라우드 비용을 비교하고 최저 비용·최고 성능·예산 적정 구성안을 제안합니다. 한국어로 요청하면 엑셀·대시보드도 한국어(원화 표시)로 나옵니다.
+> 한국어: 서비스 지역·요구 사항·스택·예산을 받아 공식 가격표로 클라우드와 에이전트 클라우드(모델 API·에이전트 런타임·샌드박스·클라우드 브라우저) 비용을 비교하고 최저 비용·최고 성능·예산 적정 구성안을 제안합니다. 한국어로 요청하면 엑셀·대시보드도 한국어(원화 표시)로 나옵니다.
 
 ## What it does
 
@@ -12,12 +12,14 @@ Outputs come in English or Korean (`project.locale`), following the language you
 2. Breaks requirements into billable capabilities (including easy-to-miss items such as NAT, backups, logs)
 3. Filters candidate providers by region and regulation (mainland China ICP, Korean public-sector CSAP, …)
 4. **Checks every price on the provider's official pricing page or API** — each entry keeps its source URL, check date and a verbatim price quote
-5. Builds a usage model that derives requests, transfer, storage, peak RPS and concurrent sessions from one MAU figure
+5. Builds a usage model that derives requests, transfer, storage, peak RPS and concurrent sessions from one MAU figure — and, for AI agents, runs, LLM input/cached/output tokens, sandbox and browser hours and billed tool calls
 6. Lays out the current setup (if any) plus three options, and the single/multi-cloud decision with reasons
 7. Computes cost by phase, cost multiple per MAU tier, the MAU at which each option breaks the budget, and its **capacity-limit MAU**
 8. Writes an Excel workbook, architecture diagrams and a dashboard
 
-Providers covered: AWS, Azure, GCP, Oracle, Cloudflare, Vercel, Netlify, Fly.io, Render, Railway, Supabase, Firebase, Neon, PlanetScale, MongoDB Atlas, Upstash, GitHub, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, NHN Cloud, KT Cloud, Hetzner, DigitalOcean, Vultr, Linode. Extend the list in [providers.md](skills/cloud-cost-planner/references/providers.md).
+Providers covered: AWS, Azure, GCP, Oracle, Cloudflare, Vercel, Netlify, Fly.io, Render, Railway, Supabase, Firebase, Neon, PlanetScale, MongoDB Atlas, Upstash, GitHub, Tencent, Alibaba, GMO/ConoHa, Sakura, Naver Cloud, NHN Cloud, KT Cloud, Hetzner, DigitalOcean, Vultr, Linode.
+
+Agent clouds covered: Anthropic (Claude API, Managed Agents, code execution, web search), OpenAI, Gemini API, Amazon Bedrock and Bedrock AgentCore, Vertex AI Agent Engine, Azure OpenAI and Foundry Agent Service, Cloudflare (Workers AI, Agents on Durable Objects, Containers/Sandbox, Browser Rendering, AI Gateway), Vercel (Sandbox, AI Gateway), E2B, Modal, Daytona, Browserbase, LangSmith Deployment. Extend the list in [providers.md](skills/cloud-cost-planner/references/providers.md).
 
 ## Official prices are mandatory
 
@@ -74,6 +76,21 @@ It also triggers on requests like "how much will hosting cost", "AWS vs Cloudfla
 - Workbook: `uv` (dependencies declared in the script) or `pip install openpyxl`
 - The calculator (`costlib.py`), diagrams (`build_diagrams.py`) and rate update (`update_rate.py`) use the standard library only
 - Price research needs an agent environment with web search/fetch tools
+
+## Network access and data
+
+The scripts make only two outside requests of their own. Neither sends any of your project data.
+
+| When | Request | What is sent |
+|---|---|---|
+| You run `scripts/update_rate.py` (only needed when the display currency is not USD) | `GET https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` — the ECB's public reference rates | Nothing but the request itself (User-Agent `cloud-cost-planner`) |
+| You open `dashboard.html` in a browser | Loads Mermaid from `https://cdn.jsdelivr.net/npm/mermaid@11/…` to draw the diagrams | The browser's normal request for a script file. Offline, the diagram source text is shown instead |
+
+Installing dependencies is the only other traffic: `uv run --script build_workbook.py` downloads `openpyxl` from PyPI the first time (or you install it yourself with `pip install openpyxl`).
+
+Everything else runs locally: `costlib.py` and `build_workbook.py` make no network calls, and `plan.json` and the outputs stay on your machine. No telemetry is collected.
+
+Price research is done by Claude itself, with whatever web search/fetch tools your environment provides, against providers' official pricing pages. Those requests go to the providers' sites, not to this plugin.
 
 ## Layout
 

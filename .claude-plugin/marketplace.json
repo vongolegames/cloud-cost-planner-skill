@@ -4,14 +4,14 @@
     "name": "vongolegames"
   },
   "metadata": {
-    "description": "Cloud cost comparison and setup proposals from official price lists, with English or Korean Excel and diagram output."
+    "description": "Cloud and AI agent cost comparison and setup proposals from official price lists, with English or Korean Excel and diagram output."
   },
   "plugins": [
     {
       "name": "cloud-cost-planner",
       "source": "./",
-      "description": "Cloud cost comparison and setup proposals from official price lists, with Excel and diagram output.",
-      "version": "0.2.0"
+      "description": "Cloud and AI agent cost comparison and setup proposals from official price lists, with Excel and diagram output.",
+      "version": "0.3.0"
     }
   ]
 }
