@@ -30,6 +30,9 @@ from datetime import date
 from pathlib import Path
 from typing import Iterable, Iterator
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import costlib as cl  # noqa: E402
+
 AWS_BASE = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws"
 AZURE_BASE = "https://prices.azure.com/api/retail/prices"
 AZURE_API_VERSION = "2023-01-01-preview"
@@ -300,7 +303,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 1
     path = Path(args[0])
-    plan = json.loads(path.read_text(encoding="utf-8"))
+    plan = cl.read_plan_file(path)
     write = "--write" in argv
     code, out = run(plan, write, date.today().isoformat())
     print("\n".join(out))

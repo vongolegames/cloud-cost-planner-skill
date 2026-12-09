@@ -66,7 +66,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 1
     path = Path(args[0])
-    plan = json.loads(path.read_text(encoding="utf-8"))
+    plan = cl.read_plan_file(path)
     code, old = cl.display_currency(plan)
     cur = plan.get("project", {}).get("currency", {})
     if code == "USD":

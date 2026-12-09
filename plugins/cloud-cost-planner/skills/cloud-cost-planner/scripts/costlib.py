@@ -64,9 +64,26 @@ DEFAULT_FRESHNESS = {"price_max_age_days": 30, "rate_max_age_days": 7}
 DEFAULT_CURRENCY = {"en": ("USD", 1.0), "ko": ("KRW", 1400.0)}
 
 
+class PlanFileError(SystemExit):
+    """The plan file is missing or unreadable. A SystemExit, so a script that does not catch it prints this one
+    line and exits with code 1 instead of a traceback."""
+
+
+def read_plan_file(path: str | Path) -> dict:
+    p = Path(path)
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise PlanFileError(f"plan file not found: {p} (looked in {p.absolute().parent}); "
+                            "run from the folder that holds it or give its full path") from None
+    except json.JSONDecodeError as e:
+        raise PlanFileError(f"plan file is not valid JSON: {p} line {e.lineno} column {e.colno}: {e.msg}") from None
+    except (OSError, UnicodeDecodeError) as e:
+        raise PlanFileError(f"cannot read plan file: {p}: {getattr(e, 'strerror', None) or e}") from None
+
+
 def load_plan(path: str | Path) -> dict:
-    with open(path, encoding="utf-8") as f:
-        plan = json.load(f)
+    plan = read_plan_file(path)
     plan.setdefault("traffic_profile", {})
     prof = dict(DEFAULT_PROFILE)
     prof.update(plan["traffic_profile"])

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 — 2026-12-10
+
+- A missing or unreadable plan file (wrong folder, broken JSON) now prints one line naming the file and the folder looked in, and exits with code 1, instead of a Python traceback. Shared by all five scripts through `costlib.read_plan_file`.
+
 ## 0.4.0 — 2026-12-10
 
 - The plugin moved to `plugins/cloud-cost-planner/` (manifest, icon, skill, its own README) so `tests/` and `tools/` stay out of what plugin directories receive. The repo-root `marketplace.json` points there; install commands are unchanged.

@@ -522,6 +522,32 @@ class CheckPricesTest(unittest.TestCase):
             self.assertIn("tiers" if field == "tiers" else field, c["pricing"], c["id"])
 
 
+class PlanFileTest(unittest.TestCase):
+    def test_missing_file_is_one_line_exit_1(self):
+        with tempfile.TemporaryDirectory() as d:
+            missing = Path(d) / "plan.json"
+            for read in (cl.load_plan, cl.read_plan_file):
+                with self.assertRaises(SystemExit) as cm:
+                    read(missing)
+                msg = str(cm.exception.code)
+                self.assertIn("plan file not found", msg)
+                self.assertIn(d, msg)
+                self.assertNotIn("\n", msg)
+            with self.assertRaises(cl.PlanFileError):
+                check_prices.main([str(missing)])
+            with self.assertRaises(cl.PlanFileError):
+                update_rate.main([str(missing)])
+
+    def test_bad_json_names_line_and_column(self):
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d) / "plan.json"
+            bad.write_text('{"a": 1,\n', encoding="utf-8")
+            with self.assertRaises(cl.PlanFileError) as cm:
+                cl.load_plan(bad)
+            self.assertIn("not valid JSON", str(cm.exception.code))
+            self.assertIn("line 2 column 1", str(cm.exception.code))
+
+
 class LocaleTest(unittest.TestCase):
     def test_every_locale_has_every_key(self):
         en = set(i18n.STRINGS["en"])

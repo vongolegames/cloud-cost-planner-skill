@@ -11,7 +11,7 @@
       "name": "cloud-cost-planner",
       "source": "./plugins/cloud-cost-planner",
       "description": "Cloud and AI agent cost comparison and setup proposals from official price lists, with Excel and diagram output.",
-      "version": "0.4.0"
+      "version": "0.4.1"
     }
   ]
 }
