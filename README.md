@@ -38,6 +38,14 @@ Every run starts with `costlib.py plan.json --check`. Prices checked more than 3
 /plugin install cloud-cost-planner@cloud-cost-planner
 ```
 
+### skills.sh (Claude Code and other agents)
+
+```bash
+npx skills add vongolegames/cloud-cost-planner-skill
+```
+
+Add `-a claude-code` to install for Claude Code only. The CLI finds the skill through `skills.sh.json`. See [skills.sh](https://skills.sh) for the other options.
+
 ### Claude Code — skills folder
 
 ```bash
@@ -96,6 +104,7 @@ Price research is done by Claude itself, with whatever web search/fetch tools yo
 
 ```text
 .claude-plugin/marketplace.json     marketplace listing this repo's plugin
+skills.sh.json                      where the skills.sh CLI finds the skill
 plugins/cloud-cost-planner/         the plugin (the folder submitted to plugin directories)
   .claude-plugin/        plugin.json, icon.png
   README.md              plugin overview
