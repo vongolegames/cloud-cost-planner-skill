@@ -548,6 +548,12 @@ class PlanFileTest(unittest.TestCase):
             self.assertIn("line 2 column 1", str(cm.exception.code))
 
 
+class RepoTest(unittest.TestCase):
+    def test_plugin_license_matches_root(self):
+        root = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertEqual((ROOT / "plugins" / "cloud-cost-planner" / "LICENSE").read_text(encoding="utf-8"), root)
+
+
 class LocaleTest(unittest.TestCase):
     def test_every_locale_has_every_key(self):
         en = set(i18n.STRINGS["en"])
